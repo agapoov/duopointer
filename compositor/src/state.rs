@@ -128,10 +128,13 @@ pub struct CompositorState {
     pub cursors: HashMap<u32, AgentCursor>,
     pub windows: Vec<ClientWindow>,
     pub client_seats: HashMap<ClientId, ClientSeatState>,
-    pub pending_buffers: HashMap<u32, Option<WlBuffer>>,
-    pub buffer_data: HashMap<u32, BufferData>,
-    pub surface_to_window: HashMap<u32, u32>,
+    pub pending_buffers: HashMap<(ClientId, u32), Option<WlBuffer>>,
+    pub buffer_data: HashMap<(ClientId, u32), BufferData>,
+    pub surface_to_window: HashMap<(ClientId, u32), u32>,
     pub debug_input: bool,
+    pub pending_screenshot: Option<String>,
+    pub record_dir: Option<String>,
+    pub record_frame_idx: u32,
 }
 
 impl CompositorState {
@@ -155,6 +158,9 @@ impl CompositorState {
             buffer_data: HashMap::new(),
             surface_to_window: HashMap::new(),
             debug_input,
+            pending_screenshot: None,
+            record_dir: None,
+            record_frame_idx: 0,
         }
     }
 

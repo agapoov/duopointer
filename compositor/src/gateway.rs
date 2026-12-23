@@ -33,6 +33,13 @@ pub enum GatewayCommand {
         button: String, // "left" | "right"
         pressed: bool,
     },
+    Screenshot {
+        path: String,
+    },
+    Record {
+        dir: String,
+        enabled: bool,
+    },
     ListState,
 }
 

@@ -342,6 +342,8 @@ dependencies = [
  "serde",
  "serde_json",
  "softbuffer",
+ "tempfile",
+ "wayland-client",
  "wayland-protocols",
  "wayland-server",
  "winit",
@@ -1336,6 +1338,19 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
+]
+
+[[package]]
+name = "tempfile"
+version = "3.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
+dependencies = [
+ "fastrand",
+ "getrandom",
+ "once_cell",
+ "rustix 1.1.7",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

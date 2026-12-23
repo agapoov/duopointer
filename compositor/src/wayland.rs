@@ -11,6 +11,9 @@ use wayland_server::protocol::{
     wl_buffer::{self, WlBuffer},
     wl_callback::{self, WlCallback},
     wl_compositor::{self, WlCompositor},
+    wl_data_device::{self, WlDataDevice},
+    wl_data_device_manager::{self, WlDataDeviceManager},
+    wl_data_source::{self, WlDataSource},
     wl_keyboard::{self, WlKeyboard},
     wl_output::{self, WlOutput},
     wl_pointer::{self, WlPointer},
@@ -18,6 +21,8 @@ use wayland_server::protocol::{
     wl_seat::{self, WlSeat},
     wl_shm::{self, WlShm},
     wl_shm_pool::{self, WlShmPool},
+    wl_subcompositor::{self, WlSubcompositor},
+    wl_subsurface::{self, WlSubsurface},
     wl_surface::{self, WlSurface},
     wl_touch::{self, WlTouch},
 };
@@ -31,7 +36,9 @@ impl ClientData for ClientState {
 
 pub fn register_globals(dh: &DisplayHandle) {
     dh.create_global::<CompositorState, WlCompositor, _>(5, ());
+    dh.create_global::<CompositorState, WlSubcompositor, _>(1, ());
     dh.create_global::<CompositorState, WlShm, _>(1, ());
+    dh.create_global::<CompositorState, WlDataDeviceManager, _>(3, ());
     dh.create_global::<CompositorState, XdgWmBase, _>(3, ());
     dh.create_global::<CompositorState, WlSeat, _>(7, ());
     dh.create_global::<CompositorState, WlOutput, _>(3, ());
@@ -103,27 +110,27 @@ impl Dispatch<WlCallback, ()> for CompositorState {
 impl Dispatch<WlSurface, ()> for CompositorState {
     fn request(
         state: &mut Self,
-        _client: &Client,
+        client: &Client,
         surface: &WlSurface,
         request: wl_surface::Request,
         _data: &(),
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let sid = CompositorState::surface_id(surface);
+        let key = (client.id(), CompositorState::surface_id(surface));
         match request {
             wl_surface::Request::Attach { buffer, .. } => {
-                state.pending_buffers.insert(sid, buffer);
+                state.pending_buffers.insert(key, buffer);
             }
             wl_surface::Request::Frame { callback } => {
                 let cb = data_init.init(callback, ());
                 cb.done(state.timestamp_ms());
             }
             wl_surface::Request::Commit => {
-                if let Some(Some(buf)) = state.pending_buffers.remove(&sid) {
-                    let bid = buf.id().protocol_id();
-                    if let Some(bdata) = state.buffer_data.get(&bid).cloned() {
-                        if let Some(&wid) = state.surface_to_window.get(&sid) {
+                if let Some(Some(buf)) = state.pending_buffers.remove(&key) {
+                    let bkey = (client.id(), buf.id().protocol_id());
+                    if let Some(bdata) = state.buffer_data.get(&bkey).cloned() {
+                        if let Some(&wid) = state.surface_to_window.get(&key) {
                             if let Ok(mmap) = unsafe { Mmap::map(&bdata.pool.fd) } {
                                 let w = bdata.width.max(0) as usize;
                                 let h = bdata.height.max(0) as usize;
@@ -196,7 +203,7 @@ impl Dispatch<WlShm, ()> for CompositorState {
 impl Dispatch<WlShmPool, Arc<ShmPoolData>> for CompositorState {
     fn request(
         state: &mut Self,
-        _client: &Client,
+        client: &Client,
         _resource: &WlShmPool,
         request: wl_shm_pool::Request,
         pool: &Arc<ShmPoolData>,
@@ -215,7 +222,7 @@ impl Dispatch<WlShmPool, Arc<ShmPoolData>> for CompositorState {
             let buf = data_init.init(id, ());
             let fmt_raw: u32 = format.into();
             state.buffer_data.insert(
-                buf.id().protocol_id(),
+                (client.id(), buf.id().protocol_id()),
                 BufferData {
                     pool: Arc::clone(pool),
                     offset: offset.max(0) as usize,
@@ -232,7 +239,7 @@ impl Dispatch<WlShmPool, Arc<ShmPoolData>> for CompositorState {
 impl Dispatch<WlBuffer, ()> for CompositorState {
     fn request(
         state: &mut Self,
-        _client: &Client,
+        client: &Client,
         resource: &WlBuffer,
         request: wl_buffer::Request,
         _data: &(),
@@ -240,7 +247,9 @@ impl Dispatch<WlBuffer, ()> for CompositorState {
         _data_init: &mut DataInit<'_, Self>,
     ) {
         if let wl_buffer::Request::Destroy = request {
-            state.buffer_data.remove(&resource.id().protocol_id());
+            state
+                .buffer_data
+                .remove(&(client.id(), resource.id().protocol_id()));
         }
     }
 }
@@ -290,7 +299,15 @@ impl Dispatch<XdgSurface, WlSurface> for CompositorState {
             state.next_window_id += 1;
 
             let toplevel = data_init.init(id, wid);
-            let offset = ((wid - 1) as i32 * 40) % 240;
+            // Place first two windows side-by-side for immediate dual-window parallel testing
+            let (wx, wy, ww, wh) = if wid == 1 {
+                (24, 52, 600, 610)
+            } else if wid == 2 {
+                (652, 52, 600, 610)
+            } else {
+                let offset = ((wid - 1) as i32 * 40) % 240;
+                (60 + offset, 70 + offset, 580, 480)
+            };
             let win = ClientWindow {
                 id: wid,
                 client_id: client.id(),
@@ -299,22 +316,22 @@ impl Dispatch<XdgSurface, WlSurface> for CompositorState {
                 title: format!("Window {}", wid),
                 app_id: String::new(),
                 profile: AppProfile::VirtualSeatHybrid,
-                x: 60 + offset,
-                y: 70 + offset,
-                width: 480,
-                height: 360,
+                x: wx,
+                y: wy,
+                width: ww,
+                height: wh,
                 pixels: Vec::new(),
                 activated: true,
                 active_cursors: Vec::new(),
             };
             state
                 .surface_to_window
-                .insert(CompositorState::surface_id(surface), wid);
+                .insert((client.id(), CompositorState::surface_id(surface)), wid);
             state.windows.push(win);
 
             let serial = state.next_serial();
             let states = (xdg_toplevel::State::Activated as u32).to_ne_bytes().to_vec();
-            toplevel.configure(0, 0, states);
+            toplevel.configure(ww, wh, states);
             xdg_surface.configure(serial);
         }
     }
@@ -495,6 +512,111 @@ impl Dispatch<WlOutput, ()> for CompositorState {
         _client: &Client,
         _resource: &WlOutput,
         _request: wl_output::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+// --- wl_subcompositor / wl_subsurface ---
+impl GlobalDispatch<WlSubcompositor, ()> for CompositorState {
+    fn bind(
+        _state: &mut Self,
+        _dh: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlSubcompositor>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<WlSubcompositor, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlSubcompositor,
+        request: wl_subcompositor::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_subcompositor::Request::GetSubsurface { id, .. } = request {
+            data_init.init(id, ());
+        }
+    }
+}
+
+impl Dispatch<WlSubsurface, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlSubsurface,
+        _request: wl_subsurface::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+// --- wl_data_device_manager / wl_data_device / wl_data_source ---
+impl GlobalDispatch<WlDataDeviceManager, ()> for CompositorState {
+    fn bind(
+        _state: &mut Self,
+        _dh: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlDataDeviceManager>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<WlDataDeviceManager, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlDataDeviceManager,
+        request: wl_data_device_manager::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_data_device_manager::Request::CreateDataSource { id } => {
+                data_init.init(id, ());
+            }
+            wl_data_device_manager::Request::GetDataDevice { id, .. } => {
+                data_init.init(id, ());
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlDataDevice, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlDataDevice,
+        _request: wl_data_device::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlDataSource, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlDataSource,
+        _request: wl_data_source::Request,
         _data: &(),
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, Self>,

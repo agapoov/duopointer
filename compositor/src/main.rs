@@ -63,6 +63,18 @@ impl DuoPointerApp {
                     let is_left = button != "right";
                     router::handle_cursor_button(&mut self.state, id, is_left, pressed);
                 }
+                GatewayCommand::Screenshot { path } => {
+                    self.state.pending_screenshot = Some(path);
+                }
+                GatewayCommand::Record { dir, enabled } => {
+                    if enabled {
+                        let _ = std::fs::create_dir_all(&dir);
+                        self.state.record_dir = Some(dir);
+                        self.state.record_frame_idx = 0;
+                    } else {
+                        self.state.record_dir = None;
+                    }
+                }
                 GatewayCommand::ListState => {
                     eprintln!(
                         "[gateway] cursors={} windows={}",
@@ -88,9 +100,33 @@ impl DuoPointerApp {
             let _ = surface.resize(nw, nh);
             if let Ok(mut buffer) = surface.buffer_mut() {
                 renderer::render_frame(&mut buffer, w as usize, h as usize, &self.state);
+                if let Some(path) = self.state.pending_screenshot.take() {
+                    save_ppm(&path, &buffer, w as usize, h as usize);
+                }
+                if let Some(dir) = self.state.record_dir.clone() {
+                    let idx = self.state.record_frame_idx;
+                    self.state.record_frame_idx += 1;
+                    let frame_path = format!("{}/frame_{:05}.ppm", dir, idx);
+                    save_ppm(&frame_path, &buffer, w as usize, h as usize);
+                }
                 let _ = buffer.present();
             }
         }
+    }
+}
+
+fn save_ppm(path: &str, buf: &[u32], width: usize, height: usize) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::File::create(path) {
+        let header = format!("P6\n{} {}\n255\n", width, height);
+        let _ = f.write_all(header.as_bytes());
+        let mut rgb = Vec::with_capacity(width * height * 3);
+        for &px in buf.iter().take(width * height) {
+            rgb.push(((px >> 16) & 0xFF) as u8);
+            rgb.push(((px >> 8) & 0xFF) as u8);
+            rgb.push((px & 0xFF) as u8);
+        }
+        let _ = f.write_all(&rgb);
     }
 }
 
