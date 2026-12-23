@@ -25,8 +25,11 @@ Here is what we found and the small, atomic upstream fixes we are preparing:
    - `gdk_wayland_toplevel_titlebar_gesture()` similarly hardcodes the default
      seat and its (potentially stale) serial.
    - Both fixes are prepared as independent, minimal patches (~30 LOC each,
-     no API/ABI changes) and compile cleanly with 0 warnings against GTK4 `main`:
-     https://github.com/alexandra-seredkina/duopointer/tree/main/patches/gtk4
+     no API/ABI changes), compile cleanly with 0 warnings against GTK4 `main`,
+     and are filed with attached patches on GNOME GitLab:
+     - https://gitlab.gnome.org/GNOME/gtk/-/work_items/8652
+     - https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653
+     - https://github.com/alexandra-seredkina/duopointer/tree/main/patches/gtk4
 
 2. Qt 6 (`qtbase/src/plugins/platforms/wayland/`):
    - `QWaylandDisplay` already tracks multiple `QWaylandInputDevice` instances

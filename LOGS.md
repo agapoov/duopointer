@@ -113,3 +113,11 @@
   - Прогнана полная изолированная сборка `GTK4 main` + оба патча (`0001`, `0002`) в `fedora:rawhide` через `toolkits/verify-gtk4-patches.sh`: `[129/189] gdkpopup-wayland.c.o`, `[141/189] gdktoplevel-wayland.c.o`, `[189/189] Linking static target gdk/libgdk.a` — **0 ошибок и 0 предупреждений** со всеми строгими `-Werror` флагами GTK4 (GCC 16.2).
 - **Передача (Handoff) / Блокеры:**
   - Патчи GTK4 MR #1 и MR #2 готовы к отправке на `gitlab.gnome.org/GNOME/gtk` (форк + 2 отдельных MR). Далее: аналогичные атомарные патчи для Firefox (`widget/gtk/nsWindow.cpp:870`) и Qt 6 (`qwaylandinputdevice.cpp`), затем RFC в `wayland-devel@lists.freedesktop.org`.
+
+### [2026-12-24 03:27] Coordinator + browser | GTK4_ISSUES_FILED + WAYLAND_DEVEL_SUB
+- **Контекст / Цель:** Опубликовать первые upstream-патчи в GTK4 (в обход лимита форков нового аккаунта), запросить права на форки у GNOME Infrastructure и подписаться на `wayland-devel@lists.freedesktop.org`.
+- **Сделано:**
+  - Создан Issue #1 в `GNOME/gtk` с прикреплённым патчем `0001-wayland-popup-grab-seat.patch`: https://gitlab.gnome.org/GNOME/gtk/-/work_items/8652
+  - Создан Issue #2 в `GNOME/gtk` с прикреплённым патчем `0002-wayland-toplevel-titlebar-seat.patch`: https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653
+  - Подана заявка в GNOME Infrastructure на снятие лимита форков для `@Meowness`: https://gitlab.gnome.org/Infrastructure/Infrastructure/-/work_items/2501
+  - Отправлен запрос подписки `itsec.seredkina@gmail.com` на Mailman 3 (`wayland-devel.lists.freedesktop.org`), обновлён `RFC-wayland-devel.md` и `README.md` со ссылками на реальные Issue.
