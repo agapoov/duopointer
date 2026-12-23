@@ -88,11 +88,12 @@ pub fn render_frame(buf: &mut [u32], width: usize, height: usize, state: &Compos
 
     // 3. Render HUD bar at bottom-left
     let hud = format!(
-        "DUOPOINTER | CURSORS: {} | WINDOWS: {}",
+        "DUOPOINTER | CURSORS: {} | WINDOWS: {} | SEATS: {}",
         state.cursors.len(),
-        state.windows.len()
+        state.windows.len(),
+        state.seat_count
     );
-    fill_rect(buf, width, height, 12, height as i32 - 30, 340, 22, 0x1E293B);
+    fill_rect(buf, width, height, 12, height as i32 - 30, 420, 22, 0x1E293B);
     draw_text(buf, width, height, 20, height as i32 - 24, &hud, 0x94A3B8);
 
     // 4. Render N cursors with smooth trails + colored pointer + agent badge

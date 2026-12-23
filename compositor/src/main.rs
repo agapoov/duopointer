@@ -13,7 +13,7 @@ use wayland::ClientState;
 use wayland_server::{Display, ListeningSocket};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::window::{Window, WindowId};
 
@@ -62,6 +62,16 @@ impl DuoPointerApp {
                 } => {
                     let is_left = button != "right";
                     router::handle_cursor_button(&mut self.state, id, is_left, pressed);
+                }
+                GatewayCommand::Scroll { id, dx, dy } => {
+                    router::handle_cursor_scroll(&mut self.state, id, dx, dy);
+                }
+                GatewayCommand::Key {
+                    id,
+                    keycode,
+                    pressed,
+                } => {
+                    router::handle_cursor_key(&mut self.state, id, keycode, pressed);
                 }
                 GatewayCommand::Screenshot { path } => {
                     self.state.pending_screenshot = Some(path);
@@ -172,6 +182,13 @@ impl ApplicationHandler for DuoPointerApp {
                     _ => {}
                 }
             }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (-x as f64 * 15.0, -y as f64 * 15.0),
+                    MouseScrollDelta::PixelDelta(p) => (-p.x, -p.y),
+                };
+                router::handle_cursor_scroll(&mut self.state, 0, dx, dy);
+            }
             WindowEvent::RedrawRequested => {
                 self.pump_wayland_and_gateway();
                 self.redraw();
@@ -190,9 +207,17 @@ impl ApplicationHandler for DuoPointerApp {
 }
 
 fn main() {
-    let debug_input = std::env::args().any(|a| a == "--debug-dual-input");
+    let args: Vec<String> = std::env::args().collect();
+    let debug_input = args.iter().any(|a| a == "--debug-dual-input");
+    let seat_count: u32 = args
+        .windows(2)
+        .find(|w| w[0] == "--seats")
+        .and_then(|w| w[1].parse().ok())
+        .unwrap_or(1)
+        .max(1);
+
     let display: Display<CompositorState> = Display::new().expect("create wayland display");
-    wayland::register_globals(&display.handle());
+    wayland::register_globals(&display.handle(), seat_count);
 
     let listener = ListeningSocket::bind_auto("duopointer", 0..32)
         .expect("bind wayland listening socket");
@@ -205,7 +230,7 @@ fn main() {
     let gateway = AgentGateway::start(DEFAULT_SOCKET_PATH).expect("start agent gateway");
 
     eprintln!("======================================================");
-    eprintln!(" DuoPointer Compositor MVP running!");
+    eprintln!(" DuoPointer Compositor running! (seats={})", seat_count);
     eprintln!("   WAYLAND_DISPLAY={}", socket_name);
     eprintln!("   AGENT_GATEWAY={}", DEFAULT_SOCKET_PATH);
     eprintln!("======================================================");
@@ -216,7 +241,7 @@ fn main() {
     let mut app = DuoPointerApp {
         display,
         listener,
-        state: CompositorState::new(1280, 720, debug_input),
+        state: CompositorState::new(1280, 720, seat_count, debug_input),
         gateway,
         window: None,
         surface: None,

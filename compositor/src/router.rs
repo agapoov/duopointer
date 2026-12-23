@@ -1,6 +1,6 @@
 use crate::state::{AppProfile, CompositorState};
 use wayland_protocols::xdg::shell::server::xdg_toplevel;
-use wayland_server::protocol::wl_pointer;
+use wayland_server::protocol::{wl_keyboard, wl_pointer};
 
 const BTN_LEFT: u32 = 0x110;
 const BTN_RIGHT: u32 = 0x111;
@@ -153,6 +153,7 @@ pub fn handle_cursor_button(
 
     // Activate window WITHOUT deactivating other windows that have active cursors! (Dual/Multi-Focus)
     activate_window_concurrent(state, wid, cursor_id);
+    set_keyboard_focus(state, wid);
 
     // Count how many OTHER cursors already hold a button inside this same window
     let other_active_in_win = state
@@ -340,6 +341,87 @@ fn send_touch_motion(
     }
 }
 
+pub fn handle_cursor_scroll(state: &mut CompositorState, cursor_id: u32, dx: f64, dy: f64) {
+    let Some((cx, cy)) = state.cursors.get(&cursor_id).map(|c| (c.x, c.y)) else {
+        return;
+    };
+    let Some((wid, false)) = state.window_at(cx, cy) else {
+        return;
+    };
+    let time = state.timestamp_ms();
+    let Some(win) = state.get_window(wid) else {
+        return;
+    };
+    if let Some(seats) = state.client_seats.get(&win.client_id) {
+        for ptr in &seats.pointers {
+            if dy.abs() > 0.001 {
+                ptr.axis(time, wl_pointer::Axis::VerticalScroll, dy);
+            }
+            if dx.abs() > 0.001 {
+                ptr.axis(time, wl_pointer::Axis::HorizontalScroll, dx);
+            }
+            ptr.frame();
+        }
+    }
+}
+
+pub fn handle_cursor_key(state: &mut CompositorState, cursor_id: u32, keycode: u32, pressed: bool) {
+    // Route key to cursor's hovered window if any, otherwise to keyboard_focused_window
+    let target_wid = state
+        .cursors
+        .get(&cursor_id)
+        .and_then(|c| c.hovered_window)
+        .or(state.keyboard_focused_window);
+
+    let Some(wid) = target_wid else {
+        return;
+    };
+    let serial = state.next_serial();
+    let time = state.timestamp_ms();
+    let kstate = if pressed {
+        wl_keyboard::KeyState::Pressed
+    } else {
+        wl_keyboard::KeyState::Released
+    };
+    if let Some(win) = state.get_window(wid) {
+        if let Some(seats) = state.client_seats.get(&win.client_id) {
+            for kbd in &seats.keyboards {
+                kbd.key(serial, time, keycode, kstate);
+            }
+        }
+    }
+}
+
+fn set_keyboard_focus(state: &mut CompositorState, new_wid: u32) {
+    if state.keyboard_focused_window == Some(new_wid) {
+        return;
+    }
+    let old_wid = state.keyboard_focused_window;
+    state.keyboard_focused_window = Some(new_wid);
+
+    if let Some(ow) = old_wid {
+        let serial = state.next_serial();
+        if let Some(win) = state.get_window(ow) {
+            let surf = win.surface.clone();
+            if let Some(seats) = state.client_seats.get(&win.client_id) {
+                for kbd in &seats.keyboards {
+                    kbd.leave(serial, &surf);
+                }
+            }
+        }
+    }
+
+    let serial = state.next_serial();
+    if let Some(win) = state.get_window(new_wid) {
+        let surf = win.surface.clone();
+        if let Some(seats) = state.client_seats.get(&win.client_id) {
+            for kbd in &seats.keyboards {
+                kbd.enter(serial, &surf, Vec::new());
+            }
+        }
+    }
+}
+
 fn send_touch_up(state: &mut CompositorState, win_id: u32, touch_id: i32, time: u32) {
     let serial = state.next_serial();
     let Some(win) = state.get_window(win_id) else {
@@ -359,7 +441,7 @@ mod tests {
 
     #[test]
     fn n_agents_move_and_keep_independent_trails() {
-        let mut state = CompositorState::new(1280, 720, false);
+        let mut state = CompositorState::new(1280, 720, 1, false);
         state.spawn_agent(1, "AI 01".to_string(), 0x3b82f6, 100.0, 100.0);
         state.spawn_agent(2, "AI 02".to_string(), 0xef4444, 400.0, 300.0);
 
@@ -376,7 +458,8 @@ mod tests {
 
     #[test]
     fn cursors_clamp_within_output_bounds() {
-        let mut state = CompositorState::new(800, 600, false);
+        let mut state = CompositorState::new(800, 600, 2, false);
+        assert_eq!(state.seat_count, 2);
         state.spawn_agent(7, "AI 07".to_string(), 0x10b981, 0.0, 0.0);
         handle_cursor_motion(&mut state, 7, 9999.0, -50.0);
         let c = state.cursors.get(&7).unwrap();

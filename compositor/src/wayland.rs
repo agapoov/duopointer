@@ -36,13 +36,15 @@ impl ClientData for ClientState {
     fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
 }
 
-pub fn register_globals(dh: &DisplayHandle) {
+pub fn register_globals(dh: &DisplayHandle, seat_count: u32) {
     dh.create_global::<CompositorState, WlCompositor, _>(5, ());
     dh.create_global::<CompositorState, WlSubcompositor, _>(1, ());
     dh.create_global::<CompositorState, WlShm, _>(1, ());
     dh.create_global::<CompositorState, WlDataDeviceManager, _>(3, ());
     dh.create_global::<CompositorState, XdgWmBase, _>(3, ());
-    dh.create_global::<CompositorState, WlSeat, _>(7, ());
+    for seat_idx in 0..seat_count.max(1) {
+        dh.create_global::<CompositorState, WlSeat, u32>(7, seat_idx);
+    }
     dh.create_global::<CompositorState, WlOutput, _>(3, ());
 }
 
@@ -415,24 +417,24 @@ impl Dispatch<XdgToplevel, u32> for CompositorState {
     }
 }
 
-// --- wl_seat (Per-client virtualized seat!) ---
-impl GlobalDispatch<WlSeat, ()> for CompositorState {
+// --- wl_seat (Per-client virtualized seat OR N native seats via --seats N) ---
+impl GlobalDispatch<WlSeat, u32> for CompositorState {
     fn bind(
         state: &mut Self,
         _dh: &DisplayHandle,
         client: &Client,
         resource: New<WlSeat>,
-        _global_data: &(),
+        seat_idx: &u32,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        let seat = data_init.init(resource, ());
+        let seat = data_init.init(resource, *seat_idx);
         seat.capabilities(
             wl_seat::Capability::Pointer
                 | wl_seat::Capability::Touch
                 | wl_seat::Capability::Keyboard,
         );
         if seat.version() >= 2 {
-            seat.name(format!("duopointer-virtual-seat-{:?}", client.id()));
+            seat.name(format!("seat{}", seat_idx));
         }
         state
             .client_seats
@@ -443,13 +445,13 @@ impl GlobalDispatch<WlSeat, ()> for CompositorState {
     }
 }
 
-impl Dispatch<WlSeat, ()> for CompositorState {
+impl Dispatch<WlSeat, u32> for CompositorState {
     fn request(
         state: &mut Self,
         client: &Client,
         _resource: &WlSeat,
         request: wl_seat::Request,
-        _data: &(),
+        _seat_idx: &u32,
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
@@ -473,7 +475,16 @@ impl Dispatch<WlSeat, ()> for CompositorState {
                     .push(touch);
             }
             wl_seat::Request::GetKeyboard { id } => {
-                let _kbd = data_init.init(id, ());
+                let kbd = data_init.init(id, ());
+                if kbd.version() >= 4 {
+                    kbd.repeat_info(25, 400);
+                }
+                state
+                    .client_seats
+                    .entry(client.id())
+                    .or_default()
+                    .keyboards
+                    .push(kbd);
             }
             _ => {}
         }

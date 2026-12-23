@@ -5,6 +5,7 @@ use wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel;
 use wayland_server::backend::ClientId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
 use wayland_server::protocol::wl_callback::WlCallback;
+use wayland_server::protocol::wl_keyboard::WlKeyboard;
 use wayland_server::protocol::wl_pointer::WlPointer;
 use wayland_server::protocol::wl_seat::WlSeat;
 use wayland_server::protocol::wl_surface::WlSurface;
@@ -108,6 +109,7 @@ pub struct ClientSeatState {
     pub seats: Vec<WlSeat>,
     pub pointers: Vec<WlPointer>,
     pub touches: Vec<WlTouch>,
+    pub keyboards: Vec<WlKeyboard>,
 }
 
 impl Default for ClientSeatState {
@@ -116,6 +118,7 @@ impl Default for ClientSeatState {
             seats: Vec::new(),
             pointers: Vec::new(),
             touches: Vec::new(),
+            keyboards: Vec::new(),
         }
     }
 }
@@ -123,11 +126,13 @@ impl Default for ClientSeatState {
 pub struct CompositorState {
     pub width: u32,
     pub height: u32,
+    pub seat_count: u32,
     pub next_window_id: u32,
     pub next_serial: u32,
     pub start_time: std::time::Instant,
     pub cursors: HashMap<u32, AgentCursor>,
     pub windows: Vec<ClientWindow>,
+    pub keyboard_focused_window: Option<u32>,
     pub client_seats: HashMap<ClientId, ClientSeatState>,
     pub pending_buffers: HashMap<(ClientId, u32), Option<WlBuffer>>,
     pub buffer_data: HashMap<(ClientId, u32), BufferData>,
@@ -140,7 +145,7 @@ pub struct CompositorState {
 }
 
 impl CompositorState {
-    pub fn new(width: u32, height: u32, debug_input: bool) -> Self {
+    pub fn new(width: u32, height: u32, seat_count: u32, debug_input: bool) -> Self {
         let mut cursors = HashMap::new();
         // Cursor 0: Human primary pointer
         cursors.insert(
@@ -150,11 +155,13 @@ impl CompositorState {
         Self {
             width,
             height,
+            seat_count: seat_count.max(1),
             next_window_id: 1,
             next_serial: 1,
             start_time: std::time::Instant::now(),
             cursors,
             windows: Vec::new(),
+            keyboard_focused_window: None,
             client_seats: HashMap::new(),
             pending_buffers: HashMap::new(),
             buffer_data: HashMap::new(),

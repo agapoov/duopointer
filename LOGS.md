@@ -130,3 +130,9 @@
   - Написан атомарный патч Qt 6 (`patches/qt6/0001-wayland-Register-per-seat-mouse-QPointingDevice.patch`, +12 строк) + описание для Qt Gerrit (`GERRIT-0001-description.md`).
   - Подготовлено предложение/патч-дизайн для Firefox (`patches/firefox/BUGZILLA-0001-description.md`) по W3C Pointer Events Level 3.
   - Обновлён `README.md` (таблица upstream-трекера) и запушено на GitHub.
+
+### [2026-12-24 03:35] compositor | T2.2
+- **Контекст / Цель:** Добавить в `duopointer-compositor` арбитраж клавиатуры, скролл (`wl_pointer.axis`), команды `key`/`scroll` в Agent Input Gateway и режим `--seats N` для прямого тестирования multi-seat патчей GTK4/Qt6.
+- **Сделано:**
+  - В `wayland.rs`, `router.rs`, `gateway.rs`, `main.rs`, `renderer.rs` добавлены: `wl_keyboard` (enter/leave/key/repeat_info) без сброса одновременного `activated` фокуса окон, `wl_pointer.axis` (колесо мыши + `scroll` через Gateway), `key` через Gateway и флаг `--seats N` (создаёт `seat0..seatN-1` и выводит `SEATS: N` в HUD).
+  - Собрано и проверено `cargo test` (2/2 ok, 0 warnings в `duopointer-compositor`).

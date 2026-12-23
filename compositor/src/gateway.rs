@@ -33,6 +33,18 @@ pub enum GatewayCommand {
         button: String, // "left" | "right"
         pressed: bool,
     },
+    Scroll {
+        id: u32,
+        #[serde(default)]
+        dx: f64,
+        #[serde(default)]
+        dy: f64,
+    },
+    Key {
+        id: u32,
+        keycode: u32,
+        pressed: bool,
+    },
     Screenshot {
         path: String,
     },
