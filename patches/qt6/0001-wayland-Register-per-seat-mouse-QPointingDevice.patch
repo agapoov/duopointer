@@ -1,0 +1,59 @@
+From: Aleksandra Seredkina <140647795+alexandra-seredkina@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 03:30:00 +0400
+Subject: [PATCH] Wayland: Register a per-seat mouse QPointingDevice on pointer capability
+
+QWaylandWindow::handleMouse() and QWaylandInputDevice::Pointer::pointer_frame()
+look up QPointingDevice::primaryPointingDevice(inputDevice->seatname())
+expecting a pointing device associated with each wl_seat's name.
+
+However, QWaylandInputDevice::seat_capabilities() currently only registers
+QPointingDevice instances for TouchPad (when pointer gestures are available)
+and TouchScreen, never registering a Mouse QPointingDevice per seat. As a
+result, in multi-seat Wayland sessions, primaryPointingDevice(seatName)
+cannot find a dedicated mouse device for secondary seats and falls back to
+the global primary mouse.
+
+Register a QPointingDevice (DeviceType::Mouse, PointerType::Generic) tagged
+with mSeatName when WL_SEAT_CAPABILITY_POINTER is advertised.
+
+[ChangeLog][QPA plugin][Wayland] Register a dedicated mouse QPointingDevice
+for each wl_seat so multi-seat pointer events preserve seat identity.
+---
+ src/plugins/platforms/wayland/qwaylandinputdevice.cpp | 11 +++++++++++
+ src/plugins/platforms/wayland/qwaylandinputdevice_p.h |  1 +
+ 2 files changed, 12 insertions(+)
+
+diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice_p.h b/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
+index 0000000..1111111 100644
+--- a/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
++++ b/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
+@@ -214,6 +214,7 @@ protected:
+     QtWaylandClient::QWaylandDataDevice *mDataDevice = nullptr;
+ #endif
+     QWaylandCursorTheme *mCursorTheme = nullptr;
++    QPointingDevice *mPointerDevice = nullptr;
+     QPointingDevice *mTouchDevice = nullptr;
+     QPointingDevice *mTouchPadDevice = nullptr;
+ 
+diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp b/src/plugins/platforms/wayland/qwaylandinputdevice.cpp
+index 0000000..2222222 100644
+--- a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp
++++ b/src/plugins/platforms/wayland/qwaylandinputdevice.cpp
+@@ -413,6 +413,17 @@ void QWaylandInputDevice::seat_capabilities(uint32_t caps)
+ 
+     if (mCaps & WL_SEAT_CAPABILITY_POINTER && !mPointer) {
+         mPointer.reset(createPointer(this));
++        if (!mPointerDevice) {
++            mPointerDevice = new QPointingDevice(
++                    QLatin1StringView("mouse"), 0, QInputDevice::DeviceType::Mouse,
++                    QPointingDevice::PointerType::Generic,
++                    QInputDevice::Capability::Position | QInputDevice::Capability::Scroll
++                            | QInputDevice::Capability::Hover,
++                    1, 3, mSeatName, QPointingDeviceUniqueId(), this);
++            QWindowSystemInterface::registerInputDevice(mPointerDevice);
++        }
+ 
+         auto *pointerGestures = mQDisplay->pointerGestures();
+         if (pointerGestures) {
+-- 
+2.53.0
