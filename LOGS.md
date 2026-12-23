@@ -121,3 +121,12 @@
   - Создан Issue #2 в `GNOME/gtk` с прикреплённым патчем `0002-wayland-toplevel-titlebar-seat.patch`: https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653
   - Подана заявка в GNOME Infrastructure на снятие лимита форков для `@Meowness`: https://gitlab.gnome.org/Infrastructure/Infrastructure/-/work_items/2501
   - Отправлен запрос подписки `itsec.seredkina@gmail.com` на Mailman 3 (`wayland-devel.lists.freedesktop.org`), обновлён `RFC-wayland-devel.md` и `README.md` со ссылками на реальные Issue.
+
+### [2026-12-24 03:31] Coordinator + toolkit + browser | RFC_SENT + QT6_FIREFOX_PATCHES
+- **Контекст / Цель:** Отправить RFC в `wayland-devel@lists.freedesktop.org` и подготовить первые патчи/предложения для Qt 6 и Firefox.
+- **Сделано:**
+  - RFC отправлен в `wayland-devel@lists.freedesktop.org` от `itsec.seredkina@gmail.com` (`Message ID: 1a2a53cabbf543bf`).
+  - GNOME Accounts Automation ответил в `infra#2501`, что лимит форков увеличится автоматически в течение ~30 минут после добавления SSH-ключа.
+  - Написан атомарный патч Qt 6 (`patches/qt6/0001-wayland-Register-per-seat-mouse-QPointingDevice.patch`, +12 строк) + описание для Qt Gerrit (`GERRIT-0001-description.md`).
+  - Подготовлено предложение/патч-дизайн для Firefox (`patches/firefox/BUGZILLA-0001-description.md`) по W3C Pointer Events Level 3.
+  - Обновлён `README.md` (таблица upstream-трекера) и запушено на GitHub.
