@@ -57,3 +57,17 @@
   - Целевые тулкиты: **GTK4** (4.24.1) и **Qt6** (6.11.2); браузеры: **Firefox** и **Chromium**.
 - **Передача (Handoff) / Блокеры:**
   - Переходим к Фазе 1 (`compositor`): создаём Rust-крейт композитора в `compositor/`, запускаем его в nested-режиме с N цветными курсорами, бейджами, шлейфами и Agent Input Gateway.
+
+### [2026-12-24 02:41] compositor + qa-env | T1.1–T1.3, T2.1, T2.3, T2.4
+- **Контекст / Цель:** Реализация и верификация MVP Wayland-композитора DuoPointer на Rust с N курсорами, виртуализацией `wl_seat`, гибридным `wl_touch`, Agent Input Gateway и QEMU/KVM VM-обвязкой.
+- **Сделано:**
+  - Написан и собран с 0 warnings Rust-композитор `compositor/` (`main.rs`, `state.rs`, `wayland.rs`, `router.rs`, `renderer.rs`, `gateway.rs`):
+    - поддержка `wl_compositor`, `wl_shm`, `xdg_wm_base`, `wl_seat`, `wl_pointer`, `wl_touch`, `wl_keyboard`, `wl_output`;
+    - рендеринг N цветных курсоров с бейджами (`AI 01`..`AI 06`, `Human`) и плавными шлейфами;
+    - per-client виртуализация `wl_seat` + одновременное `xdg_toplevel.activated`;
+    - авто-переход в `wl_touch` при одновременном нажатии нескольких курсоров в одном окне + профили по `app_id`;
+    - Unix-сокет Agent Input Gateway (`/tmp/duopointer-gateway.sock`) с JSON-командами.
+  - Написан скрипт роя агентов `tools/agent_swarm_demo.py` (6 параллельных ИИ-курсоров) и скрипт QEMU/KVM VM с двумя `virtio-mouse-pci` (`tools/vm/run-vm.sh`).
+  - Пройдены unit-тесты (`cargo test`: 2/2 ok) и живой E2E-тест на `DISPLAY=:0.0` (композитор поднял `WAYLAND_DISPLAY=duopointer-0`, 6 агентов отработали 2s и корректно очистились).
+- **Передача (Handoff) / Блокеры:**
+  - Следующий шаг: протестировать реальные Wayland-окна (Firefox / GTK4 / Qt6) внутри `WAYLAND_DISPLAY=duopointer-0`, добавить `wl_data_device` (D&D) и клавиатурный ввод (`T2.2`, `T2.5`), а затем перейти к форку и первым атомарным патчам в GTK4 (Фаза 3).
