@@ -1,0 +1,15 @@
+[package]
+name = "duopointer-compositor"
+version = "0.1.0"
+edition = "2021"
+description = "N-cursor Wayland compositor with per-client wl_seat virtualization, hybrid wl_touch, and AI Agent Input Gateway"
+license = "MIT"
+
+[dependencies]
+wayland-server = "0.31"
+wayland-protocols = { version = "0.32", features = ["server", "staging"] }
+winit = "0.30"
+softbuffer = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+memmap2 = "0.9"

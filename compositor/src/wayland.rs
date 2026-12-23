@@ -1,0 +1,503 @@
+use crate::state::{AppProfile, BufferData, ClientWindow, CompositorState, ShmPoolData};
+use memmap2::Mmap;
+use std::sync::Arc;
+use wayland_protocols::xdg::shell::server::{
+    xdg_surface::{self, XdgSurface},
+    xdg_toplevel::{self, XdgToplevel},
+    xdg_wm_base::{self, XdgWmBase},
+};
+use wayland_server::backend::{ClientData, ClientId, DisconnectReason};
+use wayland_server::protocol::{
+    wl_buffer::{self, WlBuffer},
+    wl_callback::{self, WlCallback},
+    wl_compositor::{self, WlCompositor},
+    wl_keyboard::{self, WlKeyboard},
+    wl_output::{self, WlOutput},
+    wl_pointer::{self, WlPointer},
+    wl_region::{self, WlRegion},
+    wl_seat::{self, WlSeat},
+    wl_shm::{self, WlShm},
+    wl_shm_pool::{self, WlShmPool},
+    wl_surface::{self, WlSurface},
+    wl_touch::{self, WlTouch},
+};
+use wayland_server::{Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource};
+
+pub struct ClientState;
+impl ClientData for ClientState {
+    fn initialized(&self, _client_id: ClientId) {}
+    fn disconnected(&self, _client_id: ClientId, _reason: DisconnectReason) {}
+}
+
+pub fn register_globals(dh: &DisplayHandle) {
+    dh.create_global::<CompositorState, WlCompositor, _>(5, ());
+    dh.create_global::<CompositorState, WlShm, _>(1, ());
+    dh.create_global::<CompositorState, XdgWmBase, _>(3, ());
+    dh.create_global::<CompositorState, WlSeat, _>(7, ());
+    dh.create_global::<CompositorState, WlOutput, _>(3, ());
+}
+
+// --- wl_compositor ---
+impl GlobalDispatch<WlCompositor, ()> for CompositorState {
+    fn bind(
+        _state: &mut Self,
+        _dh: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlCompositor>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<WlCompositor, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlCompositor,
+        request: wl_compositor::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_compositor::Request::CreateSurface { id } => {
+                data_init.init(id, ());
+            }
+            wl_compositor::Request::CreateRegion { id } => {
+                data_init.init(id, ());
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlRegion, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlRegion,
+        _request: wl_region::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlCallback, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlCallback,
+        _request: wl_callback::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+// --- wl_surface ---
+impl Dispatch<WlSurface, ()> for CompositorState {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        surface: &WlSurface,
+        request: wl_surface::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let sid = CompositorState::surface_id(surface);
+        match request {
+            wl_surface::Request::Attach { buffer, .. } => {
+                state.pending_buffers.insert(sid, buffer);
+            }
+            wl_surface::Request::Frame { callback } => {
+                let cb = data_init.init(callback, ());
+                cb.done(state.timestamp_ms());
+            }
+            wl_surface::Request::Commit => {
+                if let Some(Some(buf)) = state.pending_buffers.remove(&sid) {
+                    let bid = buf.id().protocol_id();
+                    if let Some(bdata) = state.buffer_data.get(&bid).cloned() {
+                        if let Some(&wid) = state.surface_to_window.get(&sid) {
+                            if let Ok(mmap) = unsafe { Mmap::map(&bdata.pool.fd) } {
+                                let w = bdata.width.max(0) as usize;
+                                let h = bdata.height.max(0) as usize;
+                                let stride = bdata.stride.max(0) as usize;
+                                let mut pixels = vec![0u32; w * h];
+                                for y in 0..h {
+                                    let row_off = bdata.offset + y * stride;
+                                    for x in 0..w {
+                                        let px_off = row_off + x * 4;
+                                        if px_off + 4 <= mmap.len() {
+                                            let b = mmap[px_off] as u32;
+                                            let g = mmap[px_off + 1] as u32;
+                                            let r = mmap[px_off + 2] as u32;
+                                            pixels[y * w + x] = (r << 16) | (g << 8) | b;
+                                        }
+                                    }
+                                }
+                                if let Some(win) = state.get_window_mut(wid) {
+                                    win.width = bdata.width;
+                                    win.height = bdata.height;
+                                    win.pixels = pixels;
+                                }
+                            }
+                        }
+                    }
+                    buf.release();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// --- wl_shm ---
+impl GlobalDispatch<WlShm, ()> for CompositorState {
+    fn bind(
+        _state: &mut Self,
+        _dh: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlShm>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let shm = data_init.init(resource, ());
+        shm.format(wl_shm::Format::Argb8888);
+        shm.format(wl_shm::Format::Xrgb8888);
+    }
+}
+
+impl Dispatch<WlShm, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlShm,
+        request: wl_shm::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm::Request::CreatePool { id, fd, size } = request {
+            let pool = Arc::new(ShmPoolData {
+                fd,
+                _size: size.max(0) as usize,
+            });
+            data_init.init(id, pool);
+        }
+    }
+}
+
+impl Dispatch<WlShmPool, Arc<ShmPoolData>> for CompositorState {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _resource: &WlShmPool,
+        request: wl_shm_pool::Request,
+        pool: &Arc<ShmPoolData>,
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_shm_pool::Request::CreateBuffer {
+            id,
+            offset,
+            width,
+            height,
+            stride,
+            format,
+        } = request
+        {
+            let buf = data_init.init(id, ());
+            let fmt_raw: u32 = format.into();
+            state.buffer_data.insert(
+                buf.id().protocol_id(),
+                BufferData {
+                    pool: Arc::clone(pool),
+                    offset: offset.max(0) as usize,
+                    width,
+                    height,
+                    stride,
+                    _format: fmt_raw,
+                },
+            );
+        }
+    }
+}
+
+impl Dispatch<WlBuffer, ()> for CompositorState {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        resource: &WlBuffer,
+        request: wl_buffer::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let wl_buffer::Request::Destroy = request {
+            state.buffer_data.remove(&resource.id().protocol_id());
+        }
+    }
+}
+
+// --- xdg_wm_base / xdg_surface / xdg_toplevel ---
+impl GlobalDispatch<XdgWmBase, ()> for CompositorState {
+    fn bind(
+        _state: &mut Self,
+        _dh: &DisplayHandle,
+        _client: &Client,
+        resource: New<XdgWmBase>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        data_init.init(resource, ());
+    }
+}
+
+impl Dispatch<XdgWmBase, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &XdgWmBase,
+        request: xdg_wm_base::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let xdg_wm_base::Request::GetXdgSurface { id, surface } = request {
+            data_init.init(id, surface);
+        }
+    }
+}
+
+impl Dispatch<XdgSurface, WlSurface> for CompositorState {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        xdg_surface: &XdgSurface,
+        request: xdg_surface::Request,
+        surface: &WlSurface,
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let xdg_surface::Request::GetToplevel { id } = request {
+            let wid = state.next_window_id;
+            state.next_window_id += 1;
+
+            let toplevel = data_init.init(id, wid);
+            let offset = ((wid - 1) as i32 * 40) % 240;
+            let win = ClientWindow {
+                id: wid,
+                client_id: client.id(),
+                surface: surface.clone(),
+                toplevel: Some(toplevel.clone()),
+                title: format!("Window {}", wid),
+                app_id: String::new(),
+                profile: AppProfile::VirtualSeatHybrid,
+                x: 60 + offset,
+                y: 70 + offset,
+                width: 480,
+                height: 360,
+                pixels: Vec::new(),
+                activated: true,
+                active_cursors: Vec::new(),
+            };
+            state
+                .surface_to_window
+                .insert(CompositorState::surface_id(surface), wid);
+            state.windows.push(win);
+
+            let serial = state.next_serial();
+            let states = (xdg_toplevel::State::Activated as u32).to_ne_bytes().to_vec();
+            toplevel.configure(0, 0, states);
+            xdg_surface.configure(serial);
+        }
+    }
+}
+
+impl Dispatch<XdgToplevel, u32> for CompositorState {
+    fn request(
+        state: &mut Self,
+        _client: &Client,
+        _resource: &XdgToplevel,
+        request: xdg_toplevel::Request,
+        win_id: &u32,
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+        if let Some(win) = state.get_window_mut(*win_id) {
+            match request {
+                xdg_toplevel::Request::SetTitle { title } => {
+                    win.title = title;
+                }
+                xdg_toplevel::Request::SetAppId { app_id } => {
+                    win.profile = if app_id.contains("multiseat") || app_id.contains("gtk4-demo") {
+                        AppProfile::NativeMultiseat
+                    } else if app_id.contains("xwayland") || app_id.contains("legacy") {
+                        AppProfile::StrictSingle
+                    } else {
+                        AppProfile::VirtualSeatHybrid
+                    };
+                    win.app_id = app_id;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+// --- wl_seat (Per-client virtualized seat!) ---
+impl GlobalDispatch<WlSeat, ()> for CompositorState {
+    fn bind(
+        state: &mut Self,
+        _dh: &DisplayHandle,
+        client: &Client,
+        resource: New<WlSeat>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let seat = data_init.init(resource, ());
+        seat.capabilities(
+            wl_seat::Capability::Pointer
+                | wl_seat::Capability::Touch
+                | wl_seat::Capability::Keyboard,
+        );
+        if seat.version() >= 2 {
+            seat.name(format!("duopointer-virtual-seat-{:?}", client.id()));
+        }
+        state
+            .client_seats
+            .entry(client.id())
+            .or_default()
+            .seats
+            .push(seat);
+    }
+}
+
+impl Dispatch<WlSeat, ()> for CompositorState {
+    fn request(
+        state: &mut Self,
+        client: &Client,
+        _resource: &WlSeat,
+        request: wl_seat::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        match request {
+            wl_seat::Request::GetPointer { id } => {
+                let ptr = data_init.init(id, ());
+                state
+                    .client_seats
+                    .entry(client.id())
+                    .or_default()
+                    .pointers
+                    .push(ptr);
+            }
+            wl_seat::Request::GetTouch { id } => {
+                let touch = data_init.init(id, ());
+                state
+                    .client_seats
+                    .entry(client.id())
+                    .or_default()
+                    .touches
+                    .push(touch);
+            }
+            wl_seat::Request::GetKeyboard { id } => {
+                let _kbd = data_init.init(id, ());
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Dispatch<WlPointer, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlPointer,
+        _request: wl_pointer::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlTouch, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlTouch,
+        _request: wl_touch::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<WlKeyboard, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlKeyboard,
+        _request: wl_keyboard::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+// --- wl_output ---
+impl GlobalDispatch<WlOutput, ()> for CompositorState {
+    fn bind(
+        state: &mut Self,
+        _dh: &DisplayHandle,
+        _client: &Client,
+        resource: New<WlOutput>,
+        _global_data: &(),
+        data_init: &mut DataInit<'_, Self>,
+    ) {
+        let output = data_init.init(resource, ());
+        output.geometry(
+            0,
+            0,
+            400,
+            250,
+            wl_output::Subpixel::Unknown,
+            "DuoPointer".to_string(),
+            "Virtual N-Seat Display".to_string(),
+            wl_output::Transform::Normal,
+        );
+        output.mode(
+            wl_output::Mode::Current | wl_output::Mode::Preferred,
+            state.width as i32,
+            state.height as i32,
+            60_000,
+        );
+        if output.version() >= 2 {
+            output.scale(1);
+            output.done();
+        }
+    }
+}
+
+impl Dispatch<WlOutput, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &WlOutput,
+        _request: wl_output::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}

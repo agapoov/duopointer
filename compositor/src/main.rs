@@ -1,0 +1,190 @@
+mod gateway;
+mod renderer;
+mod router;
+mod state;
+mod wayland;
+
+use gateway::{parse_hex_color, AgentGateway, GatewayCommand, DEFAULT_SOCKET_PATH};
+use softbuffer::{Context, Surface};
+use state::CompositorState;
+use std::num::NonZeroU32;
+use std::sync::Arc;
+use wayland::ClientState;
+use wayland_server::{Display, ListeningSocket};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::window::{Window, WindowId};
+
+struct DuoPointerApp {
+    display: Display<CompositorState>,
+    listener: ListeningSocket,
+    state: CompositorState,
+    gateway: AgentGateway,
+    window: Option<Arc<Window>>,
+    surface: Option<Surface<Arc<Window>, Arc<Window>>>,
+}
+
+impl DuoPointerApp {
+    fn pump_wayland_and_gateway(&mut self) {
+        // Accept new Wayland clients
+        while let Ok(Some(stream)) = self.listener.accept() {
+            let _ = self
+                .display
+                .handle()
+                .insert_client(stream, Arc::new(ClientState));
+        }
+
+        // Process AI Agent Gateway commands
+        while let Ok(cmd) = self.gateway.rx.try_recv() {
+            match cmd {
+                GatewayCommand::CreateAgent {
+                    id,
+                    name,
+                    color,
+                    x,
+                    y,
+                } => {
+                    let c = parse_hex_color(&color);
+                    self.state.spawn_agent(id, name, c, x, y);
+                }
+                GatewayCommand::RemoveAgent { id } => {
+                    self.state.remove_agent(id);
+                }
+                GatewayCommand::Move { id, x, y } => {
+                    router::handle_cursor_motion(&mut self.state, id, x, y);
+                }
+                GatewayCommand::Button {
+                    id,
+                    button,
+                    pressed,
+                } => {
+                    let is_left = button != "right";
+                    router::handle_cursor_button(&mut self.state, id, is_left, pressed);
+                }
+                GatewayCommand::ListState => {
+                    eprintln!(
+                        "[gateway] cursors={} windows={}",
+                        self.state.cursors.len(),
+                        self.state.windows.len()
+                    );
+                }
+            }
+        }
+
+        // Dispatch Wayland client requests & flush events
+        let _ = self.display.dispatch_clients(&mut self.state);
+        let _ = self.display.flush_clients();
+    }
+
+    fn redraw(&mut self) {
+        let Some(surface) = self.surface.as_mut() else {
+            return;
+        };
+        let w = self.state.width.max(1);
+        let h = self.state.height.max(1);
+        if let (Some(nw), Some(nh)) = (NonZeroU32::new(w), NonZeroU32::new(h)) {
+            let _ = surface.resize(nw, nh);
+            if let Ok(mut buffer) = surface.buffer_mut() {
+                renderer::render_frame(&mut buffer, w as usize, h as usize, &self.state);
+                let _ = buffer.present();
+            }
+        }
+    }
+}
+
+impl ApplicationHandler for DuoPointerApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_none() {
+            let attrs = Window::default_attributes()
+                .with_title("DuoPointer — N-Seat Multi-Agent Wayland Compositor")
+                .with_inner_size(LogicalSize::new(self.state.width, self.state.height));
+            let win = Arc::new(event_loop.create_window(attrs).expect("create winit window"));
+            win.set_cursor_visible(false);
+            let ctx = Context::new(Arc::clone(&win)).expect("create softbuffer context");
+            let surf = Surface::new(&ctx, Arc::clone(&win)).expect("create softbuffer surface");
+            self.window = Some(win);
+            self.surface = Some(surf);
+        }
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => {
+                self.state.width = size.width.max(1);
+                self.state.height = size.height.max(1);
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                router::handle_cursor_motion(&mut self.state, 0, position.x, position.y);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let pressed = state == ElementState::Pressed;
+                match button {
+                    MouseButton::Left => {
+                        router::handle_cursor_button(&mut self.state, 0, true, pressed);
+                    }
+                    MouseButton::Right => {
+                        router::handle_cursor_button(&mut self.state, 0, false, pressed);
+                    }
+                    _ => {}
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                self.pump_wayland_and_gateway();
+                self.redraw();
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        self.pump_wayland_and_gateway();
+        if let Some(w) = &self.window {
+            w.request_redraw();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(8));
+    }
+}
+
+fn main() {
+    let debug_input = std::env::args().any(|a| a == "--debug-dual-input");
+    let display: Display<CompositorState> = Display::new().expect("create wayland display");
+    wayland::register_globals(&display.handle());
+
+    let listener = ListeningSocket::bind_auto("duopointer", 0..32)
+        .expect("bind wayland listening socket");
+    let socket_name = listener
+        .socket_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("duopointer-0")
+        .to_string();
+
+    let gateway = AgentGateway::start(DEFAULT_SOCKET_PATH).expect("start agent gateway");
+
+    eprintln!("======================================================");
+    eprintln!(" DuoPointer Compositor MVP running!");
+    eprintln!("   WAYLAND_DISPLAY={}", socket_name);
+    eprintln!("   AGENT_GATEWAY={}", DEFAULT_SOCKET_PATH);
+    eprintln!("======================================================");
+
+    let event_loop = EventLoop::new().expect("create event loop");
+    event_loop.set_control_flow(ControlFlow::Poll);
+
+    let mut app = DuoPointerApp {
+        display,
+        listener,
+        state: CompositorState::new(1280, 720, debug_input),
+        gateway,
+        window: None,
+        surface: None,
+    };
+
+    event_loop.run_app(&mut app).expect("run event loop");
+}
