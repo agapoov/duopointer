@@ -1,0 +1,92 @@
+From 1027f52b58fc134fd1fd86865893579fbce3bb6d Mon Sep 17 00:00:00 2001
+From: Aleksandra Seredkina
+ <140647795+alexandra-seredkina@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 02:52:30 +0400
+Subject: [PATCH] wayland: Use the seat with the latest implicit grab for
+ popups
+
+When a Wayland compositor exposes multiple wl_seat globals (multi-seat
+setups such as Weston, Sway, or multi-pointer compositors), opening an
+autohide popup from a non-default seat currently calls gdk_seat_grab()
+on gdk_display_get_default_seat() instead of the seat that triggered
+the interaction. Because xdg_popup.grab then receives the default seat
+and its stale serial, compositors dismiss or reject the popup grab.
+
+Similarly, gdk_wayland_popup_hide_surface() ungrabs the default seat
+instead of popup->grab_input_seat.
+
+Pick the seat with the most recent non-zero implicit grab serial across
+gdk_display_list_seats() (falling back to the default seat when none is
+available), and ungrab popup->grab_input_seat when hiding the popup.
+---
+ gdk/wayland/gdkpopup-wayland.c | 40 +++++++++++++++++++++++++++++++---
+ 1 file changed, 37 insertions(+), 3 deletions(-)
+
+diff --git a/gdk/wayland/gdkpopup-wayland.c b/gdk/wayland/gdkpopup-wayland.c
+index 0847c6e..69cefbe 100644
+--- a/gdk/wayland/gdkpopup-wayland.c
++++ b/gdk/wayland/gdkpopup-wayland.c
+@@ -297,8 +297,12 @@ gdk_wayland_popup_hide_surface (GdkWaylandSurface *wayland_surface)
+ 
+   if (popup->display_server.xdg_popup && surface->autohide)
+     {
+-      GdkSeat *seat = gdk_display_get_default_seat (display);
+-      gdk_seat_ungrab (seat, surface);
++      GdkSeat *seat;
++
++      seat = popup->grab_input_seat ? popup->grab_input_seat
++                                    : gdk_display_get_default_seat (display);
++      if (seat)
++        gdk_seat_ungrab (seat, surface);
+     }
+ 
+   g_clear_pointer (&popup->display_server.xdg_popup, xdg_popup_destroy);
+@@ -1317,6 +1321,36 @@ reposition_popup (GdkWaylandPopup *wayland_popup,
+     }
+ }
+ 
++static GdkSeat *
++find_latest_implicit_grab_seat (GdkDisplay *display)
++{
++  GList *seats;
++  GList *l;
++  GdkSeat *best_seat = NULL;
++  uint32_t best_serial = 0;
++
++  seats = gdk_display_list_seats (display);
++  for (l = seats; l; l = l->next)
++    {
++      GdkSeat *seat = l->data;
++      uint32_t serial;
++
++      serial = _gdk_wayland_seat_get_last_implicit_grab_serial (GDK_WAYLAND_SEAT (seat), NULL);
++      if (serial != 0 &&
++          (best_seat == NULL || (int32_t) (serial - best_serial) > 0))
++        {
++          best_seat = seat;
++          best_serial = serial;
++        }
++    }
++  g_list_free (seats);
++
++  if (best_seat)
++    return best_seat;
++
++  return gdk_display_get_default_seat (display);
++}
++
+ static gboolean
+ gdk_wayland_surface_present_popup (GdkWaylandPopup *wayland_popup,
+                                    int              width,
+@@ -1332,7 +1366,7 @@ gdk_wayland_surface_present_popup (GdkWaylandPopup *wayland_popup,
+         {
+           GdkSeat *seat;
+ 
+-          seat = gdk_display_get_default_seat (surface->display);
++          seat = find_latest_implicit_grab_seat (surface->display);
+           if (seat)
+             {
+               GdkGrabStatus result;
+-- 
+2.53.0
+
