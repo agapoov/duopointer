@@ -2,6 +2,8 @@ use crate::state::{AppProfile, BufferData, ClientWindow, CompositorState, ShmPoo
 use memmap2::Mmap;
 use std::sync::Arc;
 use wayland_protocols::xdg::shell::server::{
+    xdg_popup::{self, XdgPopup},
+    xdg_positioner::{self, XdgPositioner},
     xdg_surface::{self, XdgSurface},
     xdg_toplevel::{self, XdgToplevel},
     xdg_wm_base::{self, XdgWmBase},
@@ -124,9 +126,13 @@ impl Dispatch<WlSurface, ()> for CompositorState {
             }
             wl_surface::Request::Frame { callback } => {
                 let cb = data_init.init(callback, ());
-                cb.done(state.timestamp_ms());
+                state.frame_callbacks.push(cb);
             }
             wl_surface::Request::Commit => {
+                let now = state.timestamp_ms();
+                for cb in state.frame_callbacks.drain(..) {
+                    cb.done(now);
+                }
                 if let Some(Some(buf)) = state.pending_buffers.remove(&key) {
                     let bkey = (client.id(), buf.id().protocol_id());
                     if let Some(bdata) = state.buffer_data.get(&bkey).cloned() {
@@ -278,9 +284,41 @@ impl Dispatch<XdgWmBase, ()> for CompositorState {
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let xdg_wm_base::Request::GetXdgSurface { id, surface } = request {
-            data_init.init(id, surface);
+        match request {
+            xdg_wm_base::Request::CreatePositioner { id } => {
+                data_init.init(id, ());
+            }
+            xdg_wm_base::Request::GetXdgSurface { id, surface } => {
+                data_init.init(id, surface);
+            }
+            _ => {}
         }
+    }
+}
+
+impl Dispatch<XdgPositioner, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &XdgPositioner,
+        _request: xdg_positioner::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
+
+impl Dispatch<XdgPopup, ()> for CompositorState {
+    fn request(
+        _state: &mut Self,
+        _client: &Client,
+        _resource: &XdgPopup,
+        _request: xdg_popup::Request,
+        _data: &(),
+        _dh: &DisplayHandle,
+        _data_init: &mut DataInit<'_, Self>,
+    ) {
     }
 }
 
@@ -294,45 +332,54 @@ impl Dispatch<XdgSurface, WlSurface> for CompositorState {
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let xdg_surface::Request::GetToplevel { id } = request {
-            let wid = state.next_window_id;
-            state.next_window_id += 1;
+        match request {
+            xdg_surface::Request::GetPopup { id, .. } => {
+                let popup = data_init.init(id, ());
+                let serial = state.next_serial();
+                popup.configure(0, 0, 200, 150);
+                xdg_surface.configure(serial);
+            }
+            xdg_surface::Request::GetToplevel { id } => {
+                let wid = state.next_window_id;
+                state.next_window_id += 1;
 
-            let toplevel = data_init.init(id, wid);
-            // Place first two windows side-by-side for immediate dual-window parallel testing
-            let (wx, wy, ww, wh) = if wid == 1 {
-                (24, 52, 600, 610)
-            } else if wid == 2 {
-                (652, 52, 600, 610)
-            } else {
-                let offset = ((wid - 1) as i32 * 40) % 240;
-                (60 + offset, 70 + offset, 580, 480)
-            };
-            let win = ClientWindow {
-                id: wid,
-                client_id: client.id(),
-                surface: surface.clone(),
-                toplevel: Some(toplevel.clone()),
-                title: format!("Window {}", wid),
-                app_id: String::new(),
-                profile: AppProfile::VirtualSeatHybrid,
-                x: wx,
-                y: wy,
-                width: ww,
-                height: wh,
-                pixels: Vec::new(),
-                activated: true,
-                active_cursors: Vec::new(),
-            };
-            state
-                .surface_to_window
-                .insert((client.id(), CompositorState::surface_id(surface)), wid);
-            state.windows.push(win);
+                let toplevel = data_init.init(id, wid);
+                // Place first two windows side-by-side for immediate dual-window parallel testing
+                let (wx, wy, ww, wh) = if wid == 1 {
+                    (24, 52, 600, 610)
+                } else if wid == 2 {
+                    (652, 52, 600, 610)
+                } else {
+                    let offset = ((wid - 1) as i32 * 40) % 240;
+                    (60 + offset, 70 + offset, 580, 480)
+                };
+                let win = ClientWindow {
+                    id: wid,
+                    client_id: client.id(),
+                    surface: surface.clone(),
+                    toplevel: Some(toplevel.clone()),
+                    title: format!("Window {}", wid),
+                    app_id: String::new(),
+                    profile: AppProfile::VirtualSeatHybrid,
+                    x: wx,
+                    y: wy,
+                    width: ww,
+                    height: wh,
+                    pixels: Vec::new(),
+                    activated: true,
+                    active_cursors: Vec::new(),
+                };
+                state
+                    .surface_to_window
+                    .insert((client.id(), CompositorState::surface_id(surface)), wid);
+                state.windows.push(win);
 
-            let serial = state.next_serial();
-            let states = (xdg_toplevel::State::Activated as u32).to_ne_bytes().to_vec();
-            toplevel.configure(ww, wh, states);
-            xdg_surface.configure(serial);
+                let serial = state.next_serial();
+                let states = (xdg_toplevel::State::Activated as u32).to_ne_bytes().to_vec();
+                toplevel.configure(ww, wh, states);
+                xdg_surface.configure(serial);
+            }
+            _ => {}
         }
     }
 }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 use wayland_protocols::xdg::shell::server::xdg_toplevel::XdgToplevel;
 use wayland_server::backend::ClientId;
 use wayland_server::protocol::wl_buffer::WlBuffer;
+use wayland_server::protocol::wl_callback::WlCallback;
 use wayland_server::protocol::wl_pointer::WlPointer;
 use wayland_server::protocol::wl_seat::WlSeat;
 use wayland_server::protocol::wl_surface::WlSurface;
@@ -131,6 +132,7 @@ pub struct CompositorState {
     pub pending_buffers: HashMap<(ClientId, u32), Option<WlBuffer>>,
     pub buffer_data: HashMap<(ClientId, u32), BufferData>,
     pub surface_to_window: HashMap<(ClientId, u32), u32>,
+    pub frame_callbacks: Vec<WlCallback>,
     pub debug_input: bool,
     pub pending_screenshot: Option<String>,
     pub record_dir: Option<String>,
@@ -157,6 +159,7 @@ impl CompositorState {
             pending_buffers: HashMap::new(),
             buffer_data: HashMap::new(),
             surface_to_window: HashMap::new(),
+            frame_callbacks: Vec::new(),
             debug_input,
             pending_screenshot: None,
             record_dir: None,
