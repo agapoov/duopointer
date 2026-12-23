@@ -215,6 +215,15 @@ fn main() {
         .and_then(|w| w[1].parse().ok())
         .unwrap_or(1)
         .max(1);
+    let initial_win_size: Option<(i32, i32)> = args
+        .windows(2)
+        .find(|w| w[0] == "--win-size")
+        .and_then(|w| {
+            let mut parts = w[1].split('x');
+            let ww = parts.next()?.parse().ok()?;
+            let hh = parts.next()?.parse().ok()?;
+            Some((ww, hh))
+        });
 
     let display: Display<CompositorState> = Display::new().expect("create wayland display");
     wayland::register_globals(&display.handle(), seat_count);
@@ -241,7 +250,7 @@ fn main() {
     let mut app = DuoPointerApp {
         display,
         listener,
-        state: CompositorState::new(1280, 720, seat_count, debug_input),
+        state: CompositorState::new(1280, 720, seat_count, initial_win_size, debug_input),
         gateway,
         window: None,
         surface: None,

@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn n_agents_move_and_keep_independent_trails() {
-        let mut state = CompositorState::new(1280, 720, 1, false);
+        let mut state = CompositorState::new(1280, 720, 1, None, false);
         state.spawn_agent(1, "AI 01".to_string(), 0x3b82f6, 100.0, 100.0);
         state.spawn_agent(2, "AI 02".to_string(), 0xef4444, 400.0, 300.0);
 
@@ -458,7 +458,7 @@ mod tests {
 
     #[test]
     fn cursors_clamp_within_output_bounds() {
-        let mut state = CompositorState::new(800, 600, 2, false);
+        let mut state = CompositorState::new(800, 600, 2, None, false);
         assert_eq!(state.seat_count, 2);
         state.spawn_agent(7, "AI 07".to_string(), 0x10b981, 0.0, 0.0);
         handle_cursor_motion(&mut state, 7, 9999.0, -50.0);

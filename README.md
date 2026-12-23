@@ -26,11 +26,12 @@ In the demo above (recorded directly from `duopointer-compositor` in nested mode
 * **8 colored AI agents (`AI 01`–`AI 08`)** + **1 `Human` cursor** move and drag all **8 interactive sliders simultaneously** across both windows via our **Agent Input Gateway** (`/tmp/duopointer-gateway.sock`).
 * Full HD video: [media/duopointer-8agents-dualwindow.mp4](media/duopointer-8agents-dualwindow.mp4)
 
-### Unmodified Chromium Running 4 Simultaneous AI Pointers
+### Unmodified Chromium Running 6 Simultaneous AI Pointers (Live Video / GIF)
 
-![DuoPointer Real Chromium 4 Active Pointers](media/duopointer-browser-testbed.png)
+![DuoPointer Real Chromium 6 Active Pointers](media/duopointer-browser-testbed.gif)
 
-Real unmodified **Chromium** (`--ozone-platform=wayland`) running inside `duopointer-compositor` with `tests/web-testbed/index.html`: our hybrid `wl_touch` router feeds **4 concurrent AI agents** (`Active Pointers: 4`, `Window Focused`, 4 distinct W3C `PointerEvent` `pointerId`s simultaneously) while `Human` moves freely.
+Real unmodified **Chromium** (`--ozone-platform=wayland`) running full-width inside `duopointer-compositor` with `tests/web-testbed/index.html`: **6 concurrent AI agents** (`AI 01`–`AI 04` dragging all 4 HTML5 sliders + `AI 05`–`AI 06` dragging canvas cards simultaneously) while `Human` moves freely.
+* Full HD video: [media/duopointer-browser-testbed.mp4](media/duopointer-browser-testbed.mp4) | Screenshot: [media/duopointer-browser-testbed.png](media/duopointer-browser-testbed.png)
 
 ---
 

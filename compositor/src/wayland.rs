@@ -346,8 +346,10 @@ impl Dispatch<XdgSurface, WlSurface> for CompositorState {
                 state.next_window_id += 1;
 
                 let toplevel = data_init.init(id, wid);
-                // Place first two windows side-by-side for immediate dual-window parallel testing
-                let (wx, wy, ww, wh) = if wid == 1 {
+                // Place windows using --win-size override or side-by-side layout
+                let (wx, wy, ww, wh) = if let Some((iw, ih)) = state.initial_win_size {
+                    (24, 46, iw, ih)
+                } else if wid == 1 {
                     (24, 52, 600, 610)
                 } else if wid == 2 {
                     (652, 52, 600, 610)
