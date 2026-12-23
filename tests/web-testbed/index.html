@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DuoPointer — Multi-Cursor & Multi-Agent Testbed</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: grid;
+      grid-template-rows: auto 1fr;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      padding: 10px 16px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .badge {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #064e3b;
+      color: #6ee7b7;
+    }
+    .badge.blurred { background: #7f1d1d; color: #fca5a5; }
+    main {
+      display: grid;
+      grid-template-columns: 1fr 1fr 320px;
+      gap: 12px;
+      padding: 12px;
+      height: 100%;
+      overflow: hidden;
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      position: relative;
+      overflow: hidden;
+    }
+    h2 { margin: 0; font-size: 14px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: #0f172a;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .slider-track {
+      position: relative;
+      height: 28px;
+      background: #1e293b;
+      border-radius: 6px;
+      touch-action: none;
+      cursor: pointer;
+    }
+    .slider-fill {
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      border-radius: 6px;
+      width: 50%;
+      pointer-events: none;
+    }
+    .slider-thumb {
+      position: absolute;
+      top: 2px;
+      width: 24px; height: 24px;
+      border-radius: 50%;
+      background: #fff;
+      transform: translateX(-50%);
+      left: 50%;
+      pointer-events: none;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+    #canvas-zone {
+      flex: 1;
+      position: relative;
+      background: radial-gradient(circle at 1px 1px, #334155 1px, transparent 0);
+      background-size: 24px 24px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      touch-action: none;
+      overflow: hidden;
+    }
+    .drag-box {
+      position: absolute;
+      width: 110px;
+      height: 70px;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: grab;
+      touch-action: none;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    }
+    .drag-box.dragging { outline: 2px solid #fff; cursor: grabbing; }
+    #log {
+      flex: 1;
+      overflow-y: auto;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      background: #0b1120;
+      border-radius: 6px;
+      padding: 8px;
+      line-height: 1.45;
+      color: #cbd5e1;
+    }
+    .active-pointers {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      min-height: 26px;
+    }
+    .ptr-chip {
+      font-size: 11px;
+      font-family: ui-monospace, monospace;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: #334155;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <strong>DuoPointer Testbed</strong>
+      <span style="color:var(--muted);font-size:12px;margin-left:8px;">Simultaneous Multi-Pointer / Multi-Touch Verification</span>
+    </div>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <span id="active-count" class="badge">Active Pointers: 0</span>
+      <span id="focus-badge" class="badge">Window Focused</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="panel">
+      <h2>Concurrent Sliders (Drag Simultaneously)</h2>
+      <div id="sliders"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Concurrent Drag Canvas</h2>
+      <div id="canvas-zone"></div>
+    </section>
+
+    <section class="panel">
+      <h2>Active Pointers & Event Log</h2>
+      <div id="active-pointers" class="active-pointers"></div>
+      <div id="log"></div>
+    </section>
+  </main>
+
+  <script>
+    const COLORS = ['#3b82f6', '#ef4444', '#10b981', '#a855f7', '#f59e0b', '#ec4899'];
+    const activePointers = new Map();
+    const logEl = document.getElementById('log');
+    const activeEl = document.getElementById('active-pointers');
+    const countEl = document.getElementById('active-count');
+    const focusEl = document.getElementById('focus-badge');
+
+    function addLog(msg) {
+      const line = document.createElement('div');
+      const t = new Date().toISOString().slice(11, 23);
+      line.textContent = `[${t}] ${msg}`;
+      logEl.prepend(line);
+      while (logEl.children.length > 80) logEl.lastChild.remove();
+    }
+
+    function renderActivePointers() {
+      countEl.textContent = `Active Pointers: ${activePointers.size}`;
+      activeEl.innerHTML = '';
+      for (const [id, info] of activePointers.entries()) {
+        const chip = document.createElement('span');
+        chip.className = 'ptr-chip';
+        chip.style.borderLeft = `4px solid ${COLORS[id % COLORS.length]}`;
+        chip.textContent = `id=${id} (${info.type}) ${Math.round(info.x)},${Math.round(info.y)}`;
+        activeEl.appendChild(chip);
+      }
+    }
+
+    window.addEventListener('focus', () => {
+      focusEl.textContent = 'Window Focused';
+      focusEl.classList.remove('blurred');
+      addLog('WINDOW focus');
+    });
+    window.addEventListener('blur', () => {
+      focusEl.textContent = 'Window Blurred';
+      focusEl.classList.add('blurred');
+      addLog('WINDOW blur');
+    });
+
+    window.addEventListener('pointerdown', (e) => {
+      activePointers.set(e.pointerId, { type: e.pointerType, x: e.clientX, y: e.clientY });
+      renderActivePointers();
+      addLog(`DOWN id=${e.pointerId} type=${e.pointerType} (${Math.round(e.clientX)},${Math.round(e.clientY)})`);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { type: e.pointerType, x: e.clientX, y: e.clientY });
+        renderActivePointers();
+      }
+    });
+    for (const ev of ['pointerup', 'pointercancel']) {
+      window.addEventListener(ev, (e) => {
+        activePointers.delete(e.pointerId);
+        renderActivePointers();
+        addLog(`${ev.toUpperCase()} id=${e.pointerId}`);
+      });
+    }
+
+    // Build 4 independent sliders
+    const slidersEl = document.getElementById('sliders');
+    for (let i = 0; i < 4; i++) {
+      const color = COLORS[i];
+      const row = document.createElement('div');
+      row.className = 'slider-row';
+      row.innerHTML = `
+        <div style="display:flex;justify-content:space-between;font-size:12px;">
+          <span>Channel ${i + 1}</span>
+          <strong id="val-${i}">50%</strong>
+        </div>
+        <div class="slider-track" data-idx="${i}">
+          <div class="slider-fill" style="background:${color};opacity:0.45;"></div>
+          <div class="slider-thumb"></div>
+        </div>
+      `;
+      slidersEl.appendChild(row);
+
+      const track = row.querySelector('.slider-track');
+      const fill = row.querySelector('.slider-fill');
+      const thumb = row.querySelector('.slider-thumb');
+      const valEl = row.querySelector(`#val-${i}`);
+      let capturedId = null;
+
+      function updateSlider(clientX) {
+        const rect = track.getBoundingClientRect();
+        const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+        fill.style.width = `${pct}%`;
+        thumb.style.left = `${pct}%`;
+        valEl.textContent = `${Math.round(pct)}%`;
+      }
+
+      track.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        capturedId = e.pointerId;
+        track.setPointerCapture(e.pointerId);
+        updateSlider(e.clientX);
+      });
+      track.addEventListener('pointermove', (e) => {
+        if (e.pointerId === capturedId) updateSlider(e.clientX);
+      });
+      track.addEventListener('pointerup', (e) => {
+        if (e.pointerId === capturedId) capturedId = null;
+      });
+      track.addEventListener('pointercancel', (e) => {
+        if (e.pointerId === capturedId) capturedId = null;
+      });
+    }
+
+    // Build 4 independent draggable cards
+    const zone = document.getElementById('canvas-zone');
+    const positions = [
+      { x: 24, y: 24, label: 'Node A' },
+      { x: 160, y: 24, label: 'Node B' },
+      { x: 24, y: 120, label: 'Node C' },
+      { x: 160, y: 120, label: 'Node D' },
+    ];
+    positions.forEach((pos, idx) => {
+      const box = document.createElement('div');
+      box.className = 'drag-box';
+      box.style.left = `${pos.x}px`;
+      box.style.top = `${pos.y}px`;
+      box.style.background = COLORS[idx];
+      box.innerHTML = `<span>${pos.label}</span><small style="opacity:0.8;font-weight:400;">drag me</small>`;
+      zone.appendChild(box);
+
+      let dragPtr = null;
+      let ox = 0, oy = 0;
+
+      box.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        dragPtr = e.pointerId;
+        box.setPointerCapture(e.pointerId);
+        box.classList.add('dragging');
+        const rect = box.getBoundingClientRect();
+        ox = e.clientX - rect.left;
+        oy = e.clientY - rect.top;
+      });
+      box.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== dragPtr) return;
+        const zRect = zone.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(zRect.width - box.offsetWidth, e.clientX - zRect.left - ox));
+        const ny = Math.max(0, Math.min(zRect.height - box.offsetHeight, e.clientY - zRect.top - oy));
+        box.style.left = `${nx}px`;
+        box.style.top = `${ny}px`;
+      });
+      for (const ev of ['pointerup', 'pointercancel']) {
+        box.addEventListener(ev, (e) => {
+          if (e.pointerId === dragPtr) {
+            dragPtr = null;
+            box.classList.remove('dragging');
+          }
+        });
+      }
+    });
+  </script>
+</body>
+</html>
