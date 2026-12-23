@@ -55,7 +55,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 | Project | Target Platform | Scope | Status |
 | :--- | :--- | :--- | :--- |
 | **Wayland (`wayland-devel`)** | freedesktop.org | Multi-seat focus & concurrent computer-use RFC + demo | **RFC sent** ([RFC-wayland-devel.md](RFC-wayland-devel.md)) |
-| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & titlebar fixes | 2 issues + patches filed ([gtk#8652](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8652), [gtk#8653](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653)) |
+| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & titlebar fixes | **MR open** ([gtk!10891](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/10891), fixes [#8652](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8652), [#8653](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653)) |
 | **Qt 6 (`qtbase/wayland`)** | Qt Gerrit | Per-seat mouse `QPointingDevice` registration | Patch ready ([Gerrit #1](patches/qt6/GERRIT-0001-description.md)) |
 | **Firefox** | Bugzilla / Phabricator | `widget/gtk/nsWindow.cpp` per-`GdkDevice` W3C `PointerEvent` `pointerId` | Design & proposal ready ([Bugzilla #1](patches/firefox/BUGZILLA-0001-description.md)) |
 | **Chromium** | Gerrit (`ozone/wayland`) | `WaylandConnection` `seat_` → `seats_` + per-seat `PointerDetails` | Audited ([audit](browser/browser-wayland-audit.md)) |
