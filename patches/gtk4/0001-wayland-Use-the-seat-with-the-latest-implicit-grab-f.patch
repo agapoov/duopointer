@@ -1,52 +1,112 @@
-From 1027f52b58fc134fd1fd86865893579fbce3bb6d Mon Sep 17 00:00:00 2001
+From 0fc9751e3aa92d4e6b4e369ca9e8bee4697e441f Mon Sep 17 00:00:00 2001
 From: Aleksandra Seredkina
  <140647795+alexandra-seredkina@users.noreply.github.com>
-Date: Thu, 24 Dec 2026 02:52:30 +0400
-Subject: [PATCH] wayland: Use the seat with the latest implicit grab for
+Date: Thu, 24 Dec 2026 03:42:32 +0400
+Subject: [PATCH 1/2] wayland: Use the seat with the latest implicit grab for
  popups
 
-When a Wayland compositor exposes multiple wl_seat globals (multi-seat
-setups such as Weston, Sway, or multi-pointer compositors), opening an
-autohide popup from a non-default seat currently calls gdk_seat_grab()
-on gdk_display_get_default_seat() instead of the seat that triggered
-the interaction. Because xdg_popup.grab then receives the default seat
-and its stale serial, compositors dismiss or reject the popup grab.
+In multi-seat Wayland sessions, opening an autohide popup from a
+non-default wl_seat currently calls gdk_seat_grab() on
+gdk_display_get_default_seat(), causing xdg_popup.grab to be issued
+with the wrong seat and a stale serial. Similarly, hiding the popup
+ungrabs the default seat instead of popup->grab_input_seat.
 
-Similarly, gdk_wayland_popup_hide_surface() ungrabs the default seat
-instead of popup->grab_input_seat.
-
-Pick the seat with the most recent non-zero implicit grab serial across
-gdk_display_list_seats() (falling back to the default seat when none is
-available), and ungrab popup->grab_input_seat when hiding the popup.
+Add a shared gdk_wayland_display_get_last_implicit_grab_seat() helper
+in gdkseat-wayland.c, preserve the parent popup's grab seat for nested
+popups, track popup->grab_input_seat via a weak pointer to prevent
+use-after-free on seat hot-unplug, and clear popup->grab_input_seat
+when hiding or disposing the popup so reused popups pick up the new
+triggering seat.
 ---
- gdk/wayland/gdkpopup-wayland.c | 40 +++++++++++++++++++++++++++++++---
- 1 file changed, 37 insertions(+), 3 deletions(-)
+ gdk/wayland/gdkpopup-wayland.c | 33 +++++++++++++++++++++++---------
+ gdk/wayland/gdkseat-wayland.c  | 35 ++++++++++++++++++++++++++++++++++
+ gdk/wayland/gdkseat-wayland.h  |  2 ++
+ 3 files changed, 61 insertions(+), 9 deletions(-)
 
 diff --git a/gdk/wayland/gdkpopup-wayland.c b/gdk/wayland/gdkpopup-wayland.c
-index 0847c6e..69cefbe 100644
+index 0847c6e..d6bc30f 100644
 --- a/gdk/wayland/gdkpopup-wayland.c
 +++ b/gdk/wayland/gdkpopup-wayland.c
-@@ -297,8 +297,12 @@ gdk_wayland_popup_hide_surface (GdkWaylandSurface *wayland_surface)
+@@ -295,11 +295,10 @@ gdk_wayland_popup_hide_surface (GdkWaylandSurface *wayland_surface)
+   GdkDisplay *display = gdk_surface_get_display (surface);
+   GdkWaylandDisplay *display_wayland = GDK_WAYLAND_DISPLAY (display);
  
-   if (popup->display_server.xdg_popup && surface->autohide)
-     {
+-  if (popup->display_server.xdg_popup && surface->autohide)
+-    {
 -      GdkSeat *seat = gdk_display_get_default_seat (display);
 -      gdk_seat_ungrab (seat, surface);
-+      GdkSeat *seat;
+-    }
++  if (popup->display_server.xdg_popup && surface->autohide && popup->grab_input_seat)
++    gdk_seat_ungrab (popup->grab_input_seat, surface);
 +
-+      seat = popup->grab_input_seat ? popup->grab_input_seat
-+                                    : gdk_display_get_default_seat (display);
-+      if (seat)
-+        gdk_seat_ungrab (seat, surface);
-     }
++  g_clear_weak_pointer (&popup->grab_input_seat);
  
    g_clear_pointer (&popup->display_server.xdg_popup, xdg_popup_destroy);
-@@ -1317,6 +1321,36 @@ reposition_popup (GdkWaylandPopup *wayland_popup,
+   g_clear_pointer (&popup->display_server.zxdg_popup_v6, zxdg_popup_v6_destroy);
+@@ -1092,6 +1091,16 @@ gdk_wayland_popup_set_property (GObject      *object,
      }
  }
  
-+static GdkSeat *
-+find_latest_implicit_grab_seat (GdkDisplay *display)
++static void
++gdk_wayland_popup_dispose (GObject *object)
++{
++  GdkWaylandPopup *popup = GDK_WAYLAND_POPUP (object);
++
++  g_clear_weak_pointer (&popup->grab_input_seat);
++
++  G_OBJECT_CLASS (gdk_wayland_popup_parent_class)->dispose (object);
++}
++
+ static void
+ gdk_wayland_popup_class_init (GdkWaylandPopupClass *class)
+ {
+@@ -1100,6 +1109,7 @@ gdk_wayland_popup_class_init (GdkWaylandPopupClass *class)
+   GdkWaylandSurfaceClass *wayland_surface_class = GDK_WAYLAND_SURFACE_CLASS (class);
+ 
+   object_class->constructed = gdk_wayland_popup_constructed;
++  object_class->dispose = gdk_wayland_popup_dispose;
+   object_class->get_property = gdk_wayland_popup_get_property;
+   object_class->set_property = gdk_wayland_popup_set_property;
+ 
+@@ -1330,9 +1340,14 @@ gdk_wayland_surface_present_popup (GdkWaylandPopup *wayland_popup,
+     {
+       if (surface->autohide)
+         {
+-          GdkSeat *seat;
+-
+-          seat = gdk_display_get_default_seat (surface->display);
++          GdkSeat *seat = NULL;
++          GdkWaylandSeat *parent_seat;
++
++          parent_seat = find_grab_input_seat (surface, surface->parent);
++          if (parent_seat)
++            seat = GDK_SEAT (parent_seat);
++          else
++            seat = gdk_wayland_display_get_last_implicit_grab_seat (surface->display, NULL);
+           if (seat)
+             {
+               GdkGrabStatus result;
+@@ -1433,7 +1448,7 @@ _gdk_wayland_surface_set_grab_seat (GdkSurface *surface,
+   g_return_if_fail (surface != NULL);
+ 
+   popup = GDK_WAYLAND_POPUP (surface);
+-  popup->grab_input_seat = seat;
++  g_set_weak_pointer (&popup->grab_input_seat, seat);
+ }
+ 
+ /* }}} */
+diff --git a/gdk/wayland/gdkseat-wayland.c b/gdk/wayland/gdkseat-wayland.c
+index f61cdb6..992705d 100644
+--- a/gdk/wayland/gdkseat-wayland.c
++++ b/gdk/wayland/gdkseat-wayland.c
+@@ -4524,5 +4524,40 @@ gdk_wayland_seat_get_wl_seat (GdkSeat *seat)
+   return GDK_WAYLAND_SEAT (seat)->wl_seat;
+ }
+ 
++
++GdkSeat *
++gdk_wayland_display_get_last_implicit_grab_seat (GdkDisplay *display,
++                                                 uint32_t   *out_serial)
 +{
 +  GList *seats;
 +  GList *l;
@@ -69,24 +129,30 @@ index 0847c6e..69cefbe 100644
 +    }
 +  g_list_free (seats);
 +
-+  if (best_seat)
-+    return best_seat;
++  if (!best_seat)
++    best_seat = gdk_display_get_default_seat (display);
 +
-+  return gdk_display_get_default_seat (display);
++  if (out_serial)
++    *out_serial = best_serial;
++
++  return best_seat;
 +}
 +
- static gboolean
- gdk_wayland_surface_present_popup (GdkWaylandPopup *wayland_popup,
-                                    int              width,
-@@ -1332,7 +1366,7 @@ gdk_wayland_surface_present_popup (GdkWaylandPopup *wayland_popup,
-         {
-           GdkSeat *seat;
- 
--          seat = gdk_display_get_default_seat (surface->display);
-+          seat = find_latest_implicit_grab_seat (surface->display);
-           if (seat)
-             {
-               GdkGrabStatus result;
+ /* }}} */
+ /* vim:set foldmethod=marker: */
+diff --git a/gdk/wayland/gdkseat-wayland.h b/gdk/wayland/gdkseat-wayland.h
+index 6625b77..3a9b9c2 100644
+--- a/gdk/wayland/gdkseat-wayland.h
++++ b/gdk/wayland/gdkseat-wayland.h
+@@ -42,6 +42,8 @@ uint32_t _gdk_wayland_seat_get_implicit_grab_serial (GdkSeat          *seat,
+                                                      GdkEventSequence *sequence);
+ uint32_t _gdk_wayland_seat_get_last_implicit_grab_serial (GdkWaylandSeat     *seat,
+                                                           GdkEventSequence **sequence);
++GdkSeat *gdk_wayland_display_get_last_implicit_grab_seat (GdkDisplay         *display,
++                                                          uint32_t           *out_serial);
+ void gdk_wayland_seat_set_global_cursor (GdkSeat   *seat,
+                                          GdkCursor *cursor);
+ void gdk_wayland_seat_set_drag (GdkSeat        *seat,
 -- 
 2.53.0
 

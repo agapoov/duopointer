@@ -1,72 +1,36 @@
-From 4460a1cfa40c2a1333bcae7f9c63fb70a937dbee Mon Sep 17 00:00:00 2001
+From c4e941cc6514fceb368594f0def4b50bf708662e Mon Sep 17 00:00:00 2001
 From: Aleksandra Seredkina
  <140647795+alexandra-seredkina@users.noreply.github.com>
-Date: Thu, 24 Dec 2026 02:59:16 +0400
-Subject: [PATCH] wayland: Use the seat with the latest implicit grab for
+Date: Thu, 24 Dec 2026 03:42:32 +0400
+Subject: [PATCH 2/2] wayland: Use the seat with the latest implicit grab for
  titlebar gestures
 
-In multi-seat Wayland setups, triggering a titlebar gesture (such as
-double-click maximize or right-click menu) from a non-default seat
-currently sends gtk_surface1.titlebar_gesture with
-gdk_display_get_default_seat() and that seat's stale serial, causing
-compositors to ignore the request.
-
-Select the seat with the most recent non-zero implicit grab serial
-across gdk_display_list_seats(), falling back to the default seat.
+Reuse gdk_wayland_display_get_last_implicit_grab_seat() in
+gdk_wayland_toplevel_titlebar_gesture() so titlebar gestures triggered
+by a non-default wl_seat send the triggering seat and its matching
+implicit grab serial.
 ---
- gdk/wayland/gdktoplevel-wayland.c | 32 ++++++++++++++++++++++++++++++-
- 1 file changed, 31 insertions(+), 1 deletion(-)
+ gdk/wayland/gdktoplevel-wayland.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
 
 diff --git a/gdk/wayland/gdktoplevel-wayland.c b/gdk/wayland/gdktoplevel-wayland.c
-index b3b4d69..785abb9 100644
+index b3b4d69..a8a9b94 100644
 --- a/gdk/wayland/gdktoplevel-wayland.c
 +++ b/gdk/wayland/gdktoplevel-wayland.c
-@@ -2184,6 +2184,36 @@ gdk_wayland_toplevel_supports_titlebar_gestures (GdkWaylandToplevel *wayland_top
-   return TRUE;
- }
- 
-+static GdkSeat *
-+find_latest_implicit_grab_seat (GdkDisplay *display)
-+{
-+  GList *seats;
-+  GList *l;
-+  GdkSeat *best_seat = NULL;
-+  uint32_t best_serial = 0;
-+
-+  seats = gdk_display_list_seats (display);
-+  for (l = seats; l; l = l->next)
-+    {
-+      GdkSeat *seat = l->data;
-+      uint32_t serial;
-+
-+      serial = _gdk_wayland_seat_get_last_implicit_grab_serial (GDK_WAYLAND_SEAT (seat), NULL);
-+      if (serial != 0 &&
-+          (best_seat == NULL || (int32_t) (serial - best_serial) > 0))
-+        {
-+          best_seat = seat;
-+          best_serial = serial;
-+        }
-+    }
-+  g_list_free (seats);
-+
-+  if (best_seat)
-+    return best_seat;
-+
-+  return gdk_display_get_default_seat (display);
-+}
-+
- static gboolean
- gdk_wayland_toplevel_titlebar_gesture (GdkToplevel        *toplevel,
-                                        GdkTitlebarGesture  gesture)
-@@ -2201,7 +2231,7 @@ gdk_wayland_toplevel_titlebar_gesture (GdkToplevel        *toplevel,
+@@ -2201,12 +2201,11 @@ gdk_wayland_toplevel_titlebar_gesture (GdkToplevel        *toplevel,
    if (!translate_gesture (gesture, &gtk_gesture))
      return FALSE;
  
 -  seat = gdk_display_get_default_seat (surface->display);
-+  seat = find_latest_implicit_grab_seat (surface->display);
++  seat = gdk_wayland_display_get_last_implicit_grab_seat (surface->display, &serial);
    if (!seat)
      return FALSE;
  
+   wl_seat = gdk_wayland_seat_get_wl_seat (seat);
+-  serial = _gdk_wayland_seat_get_last_implicit_grab_serial (GDK_WAYLAND_SEAT (seat), NULL);
+ 
+   gtk_surface1_titlebar_gesture (wayland_toplevel->display_server.gtk_surface,
+                                  serial,
 -- 
 2.53.0
 
