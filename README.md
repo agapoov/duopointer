@@ -1,6 +1,9 @@
 # DuoPointer — N-Seat Multi-Cursor & Multi-Agent Wayland Stack
 
-![DuoPointer 8 AI Agents Dual-Window Demo](media/duopointer-8agents-dualwindow.gif)
+![DuoPointer 16 AI Agents Across Two Real Chromium Windows](media/duopointer-16agents-dualbrowser.gif)
+
+**16 parallel AI agents (`AI 01`–`AI 16`) + 1 `Human` cursor** operating simultaneously across **two real unmodified Chromium windows** (XRD scientific dataset calibration on the left + 4 live interactive scientific plots on the right, both windows `Focused` simultaneously, `Active AI: 8` per window).  
+Full HD video: [media/duopointer-16agents-dualbrowser.mp4](media/duopointer-16agents-dualbrowser.mp4) | Screenshot: [media/duopointer-16agents-dualbrowser.png](media/duopointer-16agents-dualbrowser.png)
 
 **DuoPointer** is a full-stack Linux (Wayland) initiative enabling **N independent parallel cursors (Human + multiple AI agents or multiple physical pointing devices)** on a single desktop — with **concurrent multi-window focus**, **simultaneous intra-window dragging**, and **upstream-first patches** for **GTK4**, **Qt6**, **Firefox**, and **Chromium**.
 
