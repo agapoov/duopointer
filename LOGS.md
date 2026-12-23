@@ -82,3 +82,13 @@
   - Проведён аудит upstream GTK4 `main` (`toolkits/gtk4-multiseat-audit.md`): найдены конкретные баги с хардкодом `gdk_display_get_default_seat()` в `gdk/wayland/gdkpopup-wayland.c:300,1335` и `gdktoplevel-wayland.c:2204`.
 - **Передача (Handoff) / Блокеры:**
   - Готов первый кандидат на атомарный upstream MR в GTK4 (`gdkpopup-wayland.c`). Следующий шаг: проверить Firefox с `tests/web-testbed/index.html` внутри композитора и написать первый патч GTK4.
+
+### [2026-12-24 02:56] toolkit + compositor + browser | GTK4_MR1 + CHROMIUM_LIVE
+- **Контекст / Цель:** Подготовить первый upstream-ready патч в GTK4 по правилам `CONTRIBUTING.md` и GNU-стилю кода, а также запустить реальный браузер с `tests/web-testbed/index.html` внутри `duopointer-compositor`.
+- **Сделано:**
+  - Изучен `CONTRIBUTING.md` и кодовая база `gdk/wayland/gdkpopup-wayland.c` в GTK4 `main`.
+  - Создан минимальный атомарный патч `patches/gtk4/0001-wayland-Use-the-seat-with-the-latest-implicit-grab-f.patch` (+37/-3 строк, GNU-стиль, 0 ABI/API-изменений) + черновик MR `patches/gtk4/MR-0001-description.md`: выбор `GdkSeat` с самым свежим implicit grab serial и корректный `gdk_seat_ungrab(popup->grab_input_seat)`.
+  - В композиторе добавлены `XdgPositioner`/`XdgPopup` и исправлен жизненный цикл `wl_callback.done` (перенос из `Frame` в `Commit`), после чего **реальный немодифицированный Chromium** (`--ozone-platform=wayland`) успешно отрендерил `tests/web-testbed/index.html` внутри `duopointer-compositor` и принял **4 одновременных ИИ-курсора** (`Active Pointers: 4`, 4 независимых `PointerEvent` `pointerId`, `Window Focused`).
+  - Скриншот сохранён в `media/duopointer-browser-testbed.png` и добавлен в `README.md`.
+- **Передача (Handoff) / Блокеры:**
+  - Следующий шаг: протестировать компиляцию и прогон GTK4 MR #1 в VM, написать MR #2 (`gdktoplevel-wayland.c:2204`), а также начать исследование `ui/ozone/platform/wayland/` в Chromium / `widget/gtk` в Firefox для проброса `pointerType: "mouse"` с разными `pointerId`.

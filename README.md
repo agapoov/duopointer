@@ -26,6 +26,12 @@ In the demo above (recorded directly from `duopointer-compositor` in nested mode
 * **8 colored AI agents (`AI 01`–`AI 08`)** + **1 `Human` cursor** move and drag all **8 interactive sliders simultaneously** across both windows via our **Agent Input Gateway** (`/tmp/duopointer-gateway.sock`).
 * Full HD video: [media/duopointer-8agents-dualwindow.mp4](media/duopointer-8agents-dualwindow.mp4)
 
+### Unmodified Chromium Running 4 Simultaneous AI Pointers
+
+![DuoPointer Real Chromium 4 Active Pointers](media/duopointer-browser-testbed.png)
+
+Real unmodified **Chromium** (`--ozone-platform=wayland`) running inside `duopointer-compositor` with `tests/web-testbed/index.html`: our hybrid `wl_touch` router feeds **4 concurrent AI agents** (`Active Pointers: 4`, `Window Focused`, 4 distinct W3C `PointerEvent` `pointerId`s simultaneously) while `Human` moves freely.
+
 ---
 
 ## Architecture (4 Layers)
@@ -50,7 +56,7 @@ See [UPSTREAM_STRATEGY.md](UPSTREAM_STRATEGY.md) for our RFC & atomic-commit coo
 | Project | Target Platform | Scope | Status |
 | :--- | :--- | :--- | :--- |
 | **Wayland (`wayland-devel`)** | freedesktop.org | Multi-seat focus & concurrent computer-use RFC + demo | Planned (Phase 5) |
-| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & hover fixes + tests | Next (Phase 3) |
+| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & hover fixes + tests | Patch ready ([MR #1](patches/gtk4/MR-0001-description.md)) |
 | **Qt 6 (`qtwayland`)** | Qt Gerrit | Multi-seat `QPointingDevice` fixes + tests | Planned (Phase 3) |
 | **Firefox** | Bugzilla / Phabricator | `widget/gtk` multi-seat → W3C `PointerEvent` `pointerId` | Planned (Phase 4) |
 | **Chromium** | Gerrit (`ozone/wayland`) | `ui/ozone/platform/wayland` multi-seat → W3C `PointerEvent` | Planned (Phase 4) |
