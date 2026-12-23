@@ -56,7 +56,7 @@ See [UPSTREAM_STRATEGY.md](UPSTREAM_STRATEGY.md) for our RFC & atomic-commit coo
 | Project | Target Platform | Scope | Status |
 | :--- | :--- | :--- | :--- |
 | **Wayland (`wayland-devel`)** | freedesktop.org | Multi-seat focus & concurrent computer-use RFC + demo | Planned (Phase 5) |
-| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & titlebar fixes | 2 patches ready ([MR #1](patches/gtk4/MR-0001-description.md), [MR #2](patches/gtk4/MR-0002-description.md)) |
+| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & titlebar fixes | 2 patches build-verified (0 warnings on `main`: [MR #1](patches/gtk4/MR-0001-description.md), [MR #2](patches/gtk4/MR-0002-description.md)) |
 | **Qt 6 (`qtbase/wayland`)** | Qt Gerrit | Per-seat mouse `QPointingDevice` & grab device fixes | Audited ([audit](toolkits/qt6-multiseat-audit.md)) |
 | **Firefox** | Bugzilla / Phabricator | `widget/gtk/nsWindow.cpp` per-`GdkDevice` W3C `PointerEvent` `pointerId` | Audited ([audit](browser/browser-wayland-audit.md)) |
 | **Chromium** | Gerrit (`ozone/wayland`) | `WaylandConnection` `seat_` → `seats_` + per-seat `PointerDetails` | Audited ([audit](browser/browser-wayland-audit.md)) |

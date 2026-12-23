@@ -105,3 +105,11 @@
     - **Chromium** (`browser/browser-wayland-audit.md`): `WaylandConnection` хранит единственный `seat_`, `WaylandEventSource` — единственный `pointer_location_`; расписан план из 3 атомарных CL.
 - **Передача (Handoff) / Блокеры:**
   - Готово к пушу на GitHub (`git push -u origin main`) и запуску `toolkits/verify-gtk4-patches.sh` для финальной проверки компиляции GTK4 перед отправкой MR #1 и MR #2 на `gitlab.gnome.org`.
+
+### [2026-12-24 03:10] toolkit + Coordinator | GTK4_BUILD_VERIFIED
+- **Контекст / Цель:** Опубликовать `duopointer` на GitHub и проверить чистую компиляцию GTK4 MR #1 и MR #2 в изолированном Docker-контейнере.
+- **Сделано:**
+  - `main` запушен на `https://github.com/alexandra-seredkina/duopointer` через SSH.
+  - Прогнана полная изолированная сборка `GTK4 main` + оба патча (`0001`, `0002`) в `fedora:rawhide` через `toolkits/verify-gtk4-patches.sh`: `[129/189] gdkpopup-wayland.c.o`, `[141/189] gdktoplevel-wayland.c.o`, `[189/189] Linking static target gdk/libgdk.a` — **0 ошибок и 0 предупреждений** со всеми строгими `-Werror` флагами GTK4 (GCC 16.2).
+- **Передача (Handoff) / Блокеры:**
+  - Патчи GTK4 MR #1 и MR #2 готовы к отправке на `gitlab.gnome.org/GNOME/gtk` (форк + 2 отдельных MR). Далее: аналогичные атомарные патчи для Firefox (`widget/gtk/nsWindow.cpp:870`) и Qt 6 (`qwaylandinputdevice.cpp`), затем RFC в `wayland-devel@lists.freedesktop.org`.
