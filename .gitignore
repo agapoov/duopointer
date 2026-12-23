@@ -1,0 +1,18 @@
+# Rust / Cargo
+/compositor/target/
+**/*.rs.bk
+
+# Build artifacts & local toolkit prefixes
+/toolkits/build/
+/toolkits/src/
+/browser/src/
+/tools/vm/images/
+*.qcow2
+*.iso
+*.img
+
+# Logs & temporary files
+*.log
+.DS_Store
+__pycache__/
+*.pyc
