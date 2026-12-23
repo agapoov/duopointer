@@ -1,38 +1,87 @@
-# DuoPointer
+# DuoPointer — N-Seat Multi-Cursor & Multi-Agent Wayland Stack
 
-Полностековый проект для реализации **N полностью независимых параллельных курсоров (человек + множество ИИ-агентов или несколько устройств ввода)** в Linux (Wayland) с поддержкой одновременного фокуса, перетаскивания (drag-and-drop) между окнами и внутри одного окна, а также совместимостью с системными тулкитами (GTK4, Qt6) и браузерами (Firefox, Chromium).
+![DuoPointer 8 AI Agents Dual-Window Demo](media/duopointer-8agents-dualwindow.gif)
 
-> **Текущий статус:** Фаза планирования и проектирования (код ещё не пишется).
+**DuoPointer** is a full-stack Linux (Wayland) initiative enabling **N independent parallel cursors (Human + multiple AI agents or multiple physical pointing devices)** on a single desktop — with **concurrent multi-window focus**, **simultaneous intra-window dragging**, and **upstream-first patches** for **GTK4**, **Qt6**, **Firefox**, and **Chromium**.
 
-## Цель проекта
+> **Mission:** Make concurrent multi-pointer & multi-agent input a first-class, standard capability in the Linux desktop ecosystem (Wayland + GTK4 + Qt6 + Browsers), rather than a fragile single-cursor hack.
 
-Сделать так, чтобы множество физических и виртуальных устройств ввода (человек с мышью/тачпадом + N параллельных ИИ-агентов `AI 01..AI N`) работали одновременно и независимо на одном рабочем столе:
-1. **N-Seat и визуализация агентов:** каждый агент динамически получает свой виртуальный `wl_seat`, цветной курсор с бейджем (`AI 01`, `Human`) и опциональным шлейфом движения.
-2. **Разные окна:** все окна, с которыми работают человек и агенты, могут быть активны одновременно; клики, ввод текста и drag-and-drop в одном окне не сбрасывают фокус и не мешают другим.
-3. **Внутри одного окна:** несколько курсоров могут одновременно взаимодействовать с элементами интерфейса (таблицы, графики, слайдеры, браузер).
-4. **Upstream-first совместимость:** обычные приложения работают за счёт изоляции в композиторе, а в GTK4, Qt6, Firefox и Chromium отправляются атомарные багфиксы и патчи по стандартам Wayland и W3C Pointer Events.
+---
 
-## Структура проекта
+## Why This Matters
 
-```text
-duopointer/
-├── README.md                 # Обзор проекта (этот файл)
-├── ARCHITECTURE.md           # Техническая архитектура всех 4 слоёв
-├── PLAN.md                   # Пошаговый мастер-план по фазам и критерии готовности
-├── TASKS.md                  # Матрица задач, распределение по агентам и зависимости
-├── AGENTS.md                 # Главный протокол координации агентов
-├── LOGS.md                   # Общий журнал решений, прогресса и handoff-передач
-└── agents/                   # Инструкции и зоны ответственности сабагентов
-    ├── compositor-agent.md   # Слой 1–2: Wayland-композитор и маршрутизация ввода
-    ├── toolkit-agent.md      # Слой 3: Патчи GTK4 / Qt6
-    ├── browser-agent.md      # Слой 4: Интеграция в браузер (PointerEvent, расширение, патчи)
-    └── qa-env-agent.md       # Окружение, nested-стенды, виртуальные мыши (uinput) и тесты
+Modern Linux desktops still assume **"1 user = 1 cursor = 1 focused window"**. This breaks three major workflows:
+1. **Concurrent AI Computer-Use:** Today, when an AI agent operates your desktop, it hijacks your mouse and keyboard — you can't work alongside it, and you can't run 5 agents across 5 windows in parallel.
+2. **Multi-Device / Two-Handed Workflows:** Using a trackpad + mouse (or two mice) simultaneously in editors, DAWs, and scientific tools without losing window focus.
+3. **Real-Time Collaboration & Accessibility:** Multiple people sharing a display or remote Wayland session (`ext-transient-seat-v1`).
+
+---
+
+## Visual Proof (Live Demo)
+
+![DuoPointer 8 AI Agents Screenshot](media/duopointer-8agents-dualwindow.png)
+
+In the demo above (recorded directly from `duopointer-compositor` in nested mode):
+* **2 independent Wayland windows** sit side-by-side — **both remain `ACTIVATED` simultaneously** (green header bars, zero focus-stealing).
+* **8 colored AI agents (`AI 01`–`AI 08`)** + **1 `Human` cursor** move and drag all **8 interactive sliders simultaneously** across both windows via our **Agent Input Gateway** (`/tmp/duopointer-gateway.sock`).
+* Full HD video: [media/duopointer-8agents-dualwindow.mp4](media/duopointer-8agents-dualwindow.mp4)
+
+---
+
+## Architecture (4 Layers)
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
+
+1. **Layer 1–2 — `duopointer-compositor` (Rust / `wayland-server`):**
+   * Per-client virtualized `wl_seat` + simultaneous `xdg_toplevel.activated` across windows.
+   * Hybrid `wl_pointer` → `wl_touch` translation when N cursors press/drag inside the same window (zero changes needed in legacy apps & web canvas apps).
+   * **Agent Input Gateway** (Unix socket JSON API) + visual overlay (colored cursors, agent badges, smooth motion trails).
+2. **Layer 3 — Systemic Toolkit Fixes (`GTK4` & `Qt6`):**
+   * Small, atomic upstream-ready bugfixes to `GdkSeat` / `GdkDevice` (GTK4) and `QPointingDevice` / `qtwayland` (Qt6) for native multi-seat grabs, hover, and popups.
+3. **Layer 4 — Browser Integration (`Firefox` & `Chromium`):**
+   * Mapping multiple Wayland `wl_seat` pointers to distinct W3C `PointerEvent` `pointerId`s (`pointerType: "mouse"`), aligning browser Wayland backends with the W3C Pointer Events spec.
+
+---
+
+## Upstream Ecosystem Tracker
+
+See [UPSTREAM_STRATEGY.md](UPSTREAM_STRATEGY.md) for our RFC & atomic-commit coordination plan.
+
+| Project | Target Platform | Scope | Status |
+| :--- | :--- | :--- | :--- |
+| **Wayland (`wayland-devel`)** | freedesktop.org | Multi-seat focus & concurrent computer-use RFC + demo | Planned (Phase 5) |
+| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & hover fixes + tests | Next (Phase 3) |
+| **Qt 6 (`qtwayland`)** | Qt Gerrit | Multi-seat `QPointingDevice` fixes + tests | Planned (Phase 3) |
+| **Firefox** | Bugzilla / Phabricator | `widget/gtk` multi-seat → W3C `PointerEvent` `pointerId` | Planned (Phase 4) |
+| **Chromium** | Gerrit (`ozone/wayland`) | `ui/ozone/platform/wayland` multi-seat → W3C `PointerEvent` | Planned (Phase 4) |
+
+---
+
+## Quick Start
+
+```bash
+# 1. Build and run the N-cursor Wayland compositor (nested window)
+cd compositor
+cargo run -- --debug-dual-input
+
+# 2. In another terminal, launch two native Wayland demo windows
+WAYLAND_DISPLAY=duopointer-0 ./target/debug/demo_window "Window A" &
+WAYLAND_DISPLAY=duopointer-0 ./target/debug/demo_window "Window B" &
+
+# 3. Spawn 6+ concurrent AI agent cursors
+python3 ../tools/agent_swarm_demo.py 30
+
+# Or record the full 8-agent dual-window showcase (PNG + MP4 + GIF):
+python3 ../tools/record_demo.py
 ```
 
-*(Директории исходного кода `compositor/`, `toolkits/`, `browser/`, `tools/` будут созданы на этапе перехода к реализации.)*
+---
 
-## Порядок работы
+## Project Docs
 
-1. Прочитать [ARCHITECTURE.md](./ARCHITECTURE.md) и согласовать открытые архитектурные решения (в т.ч. выбор стека композитора: C/`wlroots` vs Rust/`Smithay`).
-2. Сверить этапы в [PLAN.md](./PLAN.md) и распределение в [TASKS.md](./TASKS.md).
-3. Все агенты обязаны соблюдать правила из [AGENTS.md](./AGENTS.md) и фиксировать ключевые шаги в [LOGS.md](./LOGS.md).
+* [ARCHITECTURE.md](ARCHITECTURE.md) — 4-layer architecture & data flow
+* [PLAN.md](PLAN.md) — Phase 0–5 roadmap & Definitions of Done
+* [TASKS.md](TASKS.md) — Task matrix & dependencies
+* [UPSTREAM_STRATEGY.md](UPSTREAM_STRATEGY.md) — Open-source RFC & atomic MR/PR plan
+* [AGENTS.md](AGENTS.md) & [agents/](agents/) — Multi-agent coordination protocol
+* [LOGS.md](LOGS.md) — Engineering & decision log
