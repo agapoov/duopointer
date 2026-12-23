@@ -1,103 +1,60 @@
-# Архитектура проекта DuoPointer
+# DuoPointer Architecture
 
-Документ описывает сквозную 4-слойную архитектуру для максимально независимой параллельной работы **N устройств ввода** (физические мыши/тачпады + множество виртуальных ИИ-агентов) в Linux.
+End-to-end 4-layer architecture for concurrent **N-pointer / N-seat** input on Linux (Wayland) — supporting multiple physical pointing devices and parallel AI computer-use agents alongside a human user.
 
 ---
 
-## 1. Общая схема потоков ввода
+## 1. Input Flow Overview
 
 ```mermaid
 flowchart TD
-    M1["Человек (Мышь / Тачпад)"] --> LI["libinput / DRM / Nested Host"]
-    AI1["AI Agent 01 (Virtual Seat API)"] --> IPC["Agent Input Gateway (ext-transient-seat / virtual-pointer / IPC)"]
+    M1["Human (Mouse / Touchpad)"] --> LI["libinput / DRM / Nested Host"]
+    AI1["AI Agent 01 (Virtual Seat API)"] --> IPC["Agent Input Gateway (Unix Socket / Virtual Seat)"]
     AI2["AI Agent 02..N (Virtual Seat API)"] --> IPC
 
     LI --> COMP["DuoPointer Wayland Compositor"]
     IPC --> COMP
 
-    subgraph COMP_INT["Внутренняя логика композитора"]
+    subgraph COMP_INT["Compositor Internals"]
         ROUTER["N-Pointer Router & Multi-Focus Manager"]
-        VSEAT["Per-Client Virtual wl_seat Manager"]
+        VSEAT["Per-Client Virtual wl_seat / --seats N"]
         TOUCH["Hybrid Pointer-to-Touch Translator (N ids)"]
-        DND["Concurrent Drag-and-Drop Broker"]
-        CURSOR["Multi-Cursor Renderer (Colors + Agent Badges + Trails)"]
+        CURSOR["Multi-Cursor Renderer (Colors + Badges + Trails)"]
     end
 
     COMP --> ROUTER
-    ROUTER -->|"Курсоры в разных окнах"| VSEAT
-    ROUTER -->|"N курсоров в одном окне (обычный клиент)"| TOUCH
-    ROUTER -->|"N курсоров в одном окне (multi-seat клиент)"| VSEAT
-    ROUTER --> DND
+    ROUTER -->|"Cursors in different windows"| VSEAT
+    ROUTER -->|"N cursors in same window (legacy client)"| TOUCH
+    ROUTER -->|"N cursors in same window (multi-seat client)"| VSEAT
     ROUTER --> CURSOR
 
-    VSEAT -->|"Виртуальный wl_seat A (activated)"| WIN1["Окно A (GTK4 / Qt6)"]
-    VSEAT -->|"Виртуальный wl_seat B (activated)"| WIN2["Окно B (Firefox / Chromium)"]
+    VSEAT -->|"Virtual wl_seat A (activated)"| WIN1["Window A (GTK4 / Qt6)"]
+    VSEAT -->|"Virtual wl_seat B (activated)"| WIN2["Window B (Firefox / Chromium)"]
     TOUCH -->|"wl_touch id=0..N"| WIN2
 ```
 
-> **Ключевое архитектурное требование (N-Pointer вместо хардкода «2»):** все структуры данных в композиторе, тулкитах и тестах с первого дня проектируются под произвольное число `N` курсоров/seats (динамический массив/таблица по `seat_id`), а не под две жёстко заданные переменные `mouse1`/`mouse2`. Это позволяет без переписывания перейти от 2 физических мышей к рою из 10–30 ИИ-агентов, управляющих ОС параллельно.
-
-### API для ИИ-агентов (слой управления)
-В дополнение к физическим устройствам композитор предоставляет чистый программный интерфейс (через стандартные протоколы `ext-transient-seat-v1`, `zwlr_virtual_pointer_v1`, `zwp_virtual_keyboard_v1` + лёгкий локальный IPC/socket для метаданных):
-* `create_agent_seat(name="AI 04", color="#3b82f6")` → выдаёт изолированный `seat_id` со своим курсором, клавиатурой и буфером обмена.
-* Оверлей композитора рисует цветную стрелку, бейдж с ID агента и опциональный плавный шлейф (trail) для наглядного контроля работы роя агентов.
-
 ---
 
-## 2. Четыре слоя системы
+## 2. Four Layers
 
-### Слой 1: Ядро Wayland-композитора (Base Compositor)
-* **Задача:** захват физических устройств ввода, отрисовка окон, независимый рендеринг двух курсоров (с визуальным различием, например цветом/оттенком), запуск в **nested-режиме** (в окне поверх основной ОС для безопасной разработки) и нативном DRM/KMS-режиме.
-* **Стек (на выбор перед стартом Фазы 1):**
-  * **Вариант A (C + `wlroots`):** форк `labwc` (плавающие окна, привычный десктоп) или `dwl` (минималистичный ~3k LOC). *Плюс:* зрелая поддержка `wlr_seat`, `wlr_cursor`, `wlr_xcursor_manager`, быстрая итерация.
-  * **Вариант B (Rust + `Smithay`):** современный безопасный стек, удобнее писать сложную конечную машину состояний для виртуализации `wl_seat`. *Минус:* более высокий порог входа в сам `Smithay`.
+### Layer 1: Wayland Compositor Core (`compositor/`)
+* Pure Rust (`wayland-server` + `winit` + `softbuffer`) for nested development and reproducible testbeds.
+* Dynamic `N`-cursor tracking (`AgentCursor` keyed by `id`), colored arrow pointers, agent ID badges (`AI 01`–`AI N`, `Human`), and fading motion trails.
+* **Agent Input Gateway** (`/tmp/duopointer-gateway.sock`): newline-delimited JSON API (`create_agent`, `remove_agent`, `move`, `button`, `scroll`, `key`, `screenshot`, `record`).
 
-### Слой 2: Умная маршрутизация ввода в композиторе (Core Innovation)
-Решает 80% проблем совместимости **без переписывания приложений**:
+### Layer 2: Input Routing & Compatibility
+1. **Inter-Window Parallelism:**
+   * Per-client virtual `wl_seat` isolation (or `--seats N` for native multi-seat testing).
+   * Concurrent `xdg_toplevel.state.activated` across windows so interacting in Window B never steals activation or closes menus in Window A.
+   * Keyboard focus (`wl_keyboard.enter/leave`) routes to the last-clicked window without deactivating other windows.
+2. **Intra-Window Parallelism:**
+   * `virtual-seat-hybrid` (default): translates concurrent multi-cursor presses inside the same window into `wl_touch` (`id=0..N`), unlocking immediate multi-pointer support in unmodified browsers and canvas apps.
+   * `native-multiseat`: exposes multiple `wl_seat` globals for patched GTK4/Qt6 toolkits.
 
-1. **Виртуализация `wl_seat` по клиентам (Inter-Window Parallelism):**
-   * Обычное приложение при подключении получает **один** виртуальный `wl_seat` (а не два глобальных). Оно не знает о существовании второй мыши.
-   * **Одновременный фокус:** если Мышь 1 кликнула в Окно A, а Мышь 2 — в Окно B, композитор держит **оба окна** в состоянии `xdg_toplevel.activated`. Потеря фокуса не отправляется, меню не закрываются, drag-состояние не сбрасывается.
-   * **Арбитраж клавиатуры:** клавиатура по умолчанию закрепляется за окном последнего клика (или может быть привязана хоткеем/отдельной физической клавиатурой к конкретному курсору).
-   * **Межоконный Drag-and-Drop:** композитор ведёт две независимые D&D-сессии (по ID курсора) и проксирует `wl_data_device` в виртуальный `wl_seat` целевого окна.
+### Layer 3: Upstream Toolkit Fixes (`patches/gtk4/`, `patches/qt6/`)
+* **GTK 4 (`gdk/wayland/`):** shared `gdk_wayland_display_get_last_implicit_grab_seat()` helper, weak-pointer tracking (`g_set_weak_pointer`/`g_clear_weak_pointer` + `dispose`) for `popup->grab_input_seat`, nested popup parent seat preservation, and multi-seat titlebar gestures.
+* **Qt 6 (`qtbase/src/plugins/platforms/wayland/`):** per-seat mouse `QPointingDevice` registration, hot-unplug cleanup, `seat_name()` ordering fix, and direct `pointerDevice()` accessor.
 
-2. **Гибридный режим внутри одного окна (Intra-Window Parallelism):**
-   * Как только оба курсора оказываются над **одним и тем же окном**:
-     * *Режим совместимости (по умолчанию для обычных приложений и браузеров):* пока активен 1 курсор — передаётся стандартный `wl_pointer`. При одновременном нажатии/перетаскивании вторым курсором в том же окне композитор переключает оба курсора в события **`wl_touch` (`id=0`, `id=1`)**, продолжая сам рисовать два курсора.
-     * *Нативный multi-seat режим (opt-in по списку/флагу для пропатченных тулкитов):* приложение получает два полноценных `wl_seat` и обрабатывает оба `wl_pointer` нативно (с одновременным `:hover`, правым кликом и колёсиком).
-
-### Слой 3: Патчи системных тулкитов (GTK4 / Qt6)
-Для приложений, которым нужен полноценный нативный multi-pointer (два независимых `hover`, два скролла, два контекстных меню, перетаскивание без перехода в `wl_touch`):
-* **GTK4 (GDK):** аудит `GdkSeat` / `GdkDevice`, устранение глобальных блокировок `pointer grab`, разделение состояния hover и gesture-контроллеров по `GdkDevice`.
-* **Qt6 (`qtwayland` / `QtGui`):** разделение `QPointingDevice` / `QWindowSystemInterface` при множественных `wl_seat`, снятие ограничения на один активный `mouseGrabber`.
-* **Безопасная доставка:** сборка в изолированный префикс (`toolkits/build/`) и запуск тестовых приложений через `LD_LIBRARY_PATH` без перезаписи системных библиотек.
-
-### Слой 4: Интеграция в браузер
-Двухэтапный подход:
-1. **Этап 4A (Универсальный, без пересборки браузера):**
-   * Использование `wl_touch` → браузерные `PointerEvent` (`pointerId`) / `TouchEvent`.
-   * Браузерное расширение (WebExtension), которое докручивает поведение на обычных сайтах (например, независимый скролл двух контейнеров, эмуляция двойного drag на элементах без поддержки touch).
-2. **Этап 4B (Глубокая интеграция в движок):**
-   * **Приоритетная цель — Firefox** (существенно быстрее собирается и проще по архитектуре ввода, чем Chromium; Wayland-бэкенд в `widget/gtk/`).
-   * **Опционально — Chromium (`ui/ozone/platform/wayland/`)**: поддержка нескольких `wl_seat` с генерацией `PointerEvent` типа `"mouse"` с разными `pointerId` (сохраняя `hover`, правый клик и скролл).
-
----
-
-## 3. Протокол совместимости (Capability Matrix)
-
-Композитор должен поддерживать профили (rules) для приложений по `app_id`:
-
-| Профиль приложения | Поведение в разных окнах | Поведение в одном окне | Примеры |
-| :--- | :--- | :--- | :--- |
-| `virtual-seat-hybrid` (по умолчанию) | 1 виртуальный `wl_seat` на окно, dual-activated | Авто-переход в `wl_touch` при 2-м клике | Большинство приложений, Electron, браузеры |
-| `native-multiseat` | 2 честных `wl_seat` | 2 независимых `wl_pointer` | Патченные GTK4/Qt6, тестовые клиенты |
-| `strict-single` (fallback) | Классический single-seat | Слияние в 1 курсор | Проблемные XWayland-игры, legacy-софт |
-
----
-
-## 4. Открытые архитектурные вопросы (решить на Фазе 0)
-
-1. **Выбор языка и базы композитора:** C (`wlroots` + форк `labwc` или `dwl`) vs Rust (`Smithay`).
-2. **Приоритетный тулкит для Фазы 3:** начинаем с **GTK4** или **Qt6** (зависит от того, каких приложений больше на системе пользователя)?
-3. **Поведение при переходе из `wl_pointer` в `wl_touch`:** как корректно завершать начатый `wl_pointer` drag, если второй курсор присоединился позже (вариант: сразу переводить второй курсор в `wl_touch`, не трогая первый `wl_pointer`, или переводить оба).
-4. **XWayland:** оставляем XWayland в режиме `strict-single` на первых фазах или сразу пробрасываем через XInput 2 (MPX)?
+### Layer 4: Browser Integration (`patches/firefox/`, `browser/`)
+* **Unmodified browsers today:** `wl_touch` hybrid mode already delivers 6+ simultaneous W3C `PointerEvent` streams in unmodified Chromium.
+* **Upstream native mouse `pointerId`:** aligning Firefox (`widget/gtk/nsWindow.cpp` via GObject qdata) and Chromium (`ui/ozone/platform/wayland/` multi-seat refactor) with W3C Pointer Events Level 3.

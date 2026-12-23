@@ -1,25 +1,25 @@
-# Тестовая VM для DuoPointer (QEMU / KVM)
+# DuoPointer QEMU/KVM Test VM
 
-Скрипт `run-vm.sh` поднимает изолированную Linux-машину с:
-* аппаратным ускорением KVM (`/dev/kvm`);
-* **двумя независимыми виртуальными мышами** (`virtio-mouse-pci` × 2) для нативного тестирования multi-seat;
-* пробросом SSH на `localhost:2222`;
-* поддержкой снапшотов `qcow2` для безопасного тестирования пропатченных GTK4, Qt6, Firefox и Chromium.
+`run-vm.sh` launches an isolated Linux VM with:
+* KVM hardware acceleration (`/dev/kvm`);
+* **Two independent virtual mice** (`virtio-mouse-pci` × 2) for native multi-seat testing;
+* SSH forwarding on `localhost:2222`;
+* `qcow2` snapshots for safely testing patched GTK4, Qt6, Firefox, and Chromium builds.
 
-## Быстрый старт
+## Quick Start
 
 ```bash
 mkdir -p tools/vm/images
 qemu-img create -f qcow2 tools/vm/images/duopointer-test.qcow2 30G
 chmod +x tools/vm/run-vm.sh
 
-# Установка ОС из ISO (рекомендуется Fedora Workstation / Arch / Debian Testing с Wayland):
+# Install from ISO (Fedora Workstation / Arch / Debian Testing with Wayland):
 ./tools/vm/run-vm.sh tools/vm/images/duopointer-test.qcow2 /path/to/distro.iso
 
-# После установки — обычный запуск:
+# Normal boot:
 ./tools/vm/run-vm.sh tools/vm/images/duopointer-test.qcow2
 
-# Создание/откат снапшота перед тестами патчей:
+# Snapshot / rollback:
 qemu-img snapshot -c clean-base tools/vm/images/duopointer-test.qcow2
 qemu-img snapshot -a clean-base tools/vm/images/duopointer-test.qcow2
 ```

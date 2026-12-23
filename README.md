@@ -52,12 +52,10 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 
 ## Upstream Ecosystem Tracker
 
-See [UPSTREAM_STRATEGY.md](UPSTREAM_STRATEGY.md) for our RFC & atomic-commit coordination plan.
-
 | Project | Target Platform | Scope | Status |
 | :--- | :--- | :--- | :--- |
 | **Wayland (`wayland-devel`)** | freedesktop.org | Multi-seat focus & concurrent computer-use RFC + demo | **RFC sent** ([RFC-wayland-devel.md](RFC-wayland-devel.md)) |
-| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & titlebar fixes | 2 issues + patches filed ([gtk#8652](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8652), [gtk#8653](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653)), awaiting fork unlock ([infra#2501](https://gitlab.gnome.org/Infrastructure/Infrastructure/-/work_items/2501)) |
+| **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & titlebar fixes | 2 issues + patches filed ([gtk#8652](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8652), [gtk#8653](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653)) |
 | **Qt 6 (`qtbase/wayland`)** | Qt Gerrit | Per-seat mouse `QPointingDevice` registration | Patch ready ([Gerrit #1](patches/qt6/GERRIT-0001-description.md)) |
 | **Firefox** | Bugzilla / Phabricator | `widget/gtk/nsWindow.cpp` per-`GdkDevice` W3C `PointerEvent` `pointerId` | Design & proposal ready ([Bugzilla #1](patches/firefox/BUGZILLA-0001-description.md)) |
 | **Chromium** | Gerrit (`ozone/wayland`) | `WaylandConnection` `seat_` → `seats_` + per-seat `PointerDetails` | Audited ([audit](browser/browser-wayland-audit.md)) |
@@ -78,17 +76,17 @@ WAYLAND_DISPLAY=duopointer-0 ./target/debug/demo_window "Window B" &
 # 3. Spawn 6+ concurrent AI agent cursors
 python3 ../tools/agent_swarm_demo.py 30
 
-# Or record the full 8-agent dual-window showcase (PNG + MP4 + GIF):
-python3 ../tools/record_demo.py
+# Or record the full-width 6-agent Chromium showcase (PNG + MP4 + GIF):
+python3 ../tools/record_browser_demo.py
 ```
 
 ---
 
-## Project Docs
+## Documentation & Audits
 
 * [ARCHITECTURE.md](ARCHITECTURE.md) — 4-layer architecture & data flow
-* [PLAN.md](PLAN.md) — Phase 0–5 roadmap & Definitions of Done
-* [TASKS.md](TASKS.md) — Task matrix & dependencies
-* [UPSTREAM_STRATEGY.md](UPSTREAM_STRATEGY.md) — Open-source RFC & atomic MR/PR plan
-* [AGENTS.md](AGENTS.md) & [agents/](agents/) — Multi-agent coordination protocol
-* [LOGS.md](LOGS.md) — Engineering & decision log
+* [RFC-wayland-devel.md](RFC-wayland-devel.md) — RFC posted to `wayland-devel@lists.freedesktop.org`
+* [toolkits/gtk4-multiseat-audit.md](toolkits/gtk4-multiseat-audit.md) — GTK 4 `gdk/wayland/` multi-seat audit
+* [toolkits/qt6-multiseat-audit.md](toolkits/qt6-multiseat-audit.md) — Qt 6 `qtbase/src/plugins/platforms/wayland/` audit
+* [browser/browser-wayland-audit.md](browser/browser-wayland-audit.md) — Firefox & Chromium Wayland multi-seat audit
+* [compositor/README.md](compositor/README.md) & [tools/vm/README.md](tools/vm/README.md) — Build, nested mode, and QEMU/KVM dual-mouse VM guide

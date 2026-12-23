@@ -16,3 +16,11 @@
 .DS_Store
 __pycache__/
 *.pyc
+
+# Internal workflow & agent coordination notes (local only)
+UPSTREAM_STRATEGY.md
+AGENTS.md
+agents/
+LOGS.md
+TASKS.md
+PLAN.md
