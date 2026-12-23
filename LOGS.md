@@ -71,3 +71,14 @@
   - Пройдены unit-тесты (`cargo test`: 2/2 ok) и живой E2E-тест на `DISPLAY=:0.0` (композитор поднял `WAYLAND_DISPLAY=duopointer-0`, 6 агентов отработали 2s и корректно очистились).
 - **Передача (Handoff) / Блокеры:**
   - Следующий шаг: протестировать реальные Wayland-окна (Firefox / GTK4 / Qt6) внутри `WAYLAND_DISPLAY=duopointer-0`, добавить `wl_data_device` (D&D) и клавиатурный ввод (`T2.2`, `T2.5`), а затем перейти к форку и первым атомарным патчам в GTK4 (Фаза 3).
+
+### [2026-12-24 02:47] compositor + toolkit + qa-env | DEMO_MEDIA + GTK4_AUDIT
+- **Контекст / Цель:** Добиться рендеринга 2 независимых Wayland-окон с 8 ИИ-агентами, записать медиа-материалы (PNG/MP4/GIF) для README и RFC, и провести первый аудит upstream GTK4 `main`.
+- **Сделано:**
+  - Найден и исправлен баг коллизии `protocol_id` между несколькими клиентами в `wayland.rs` (перевели ключи `surface_to_window`, `pending_buffers`, `buffer_data` на `(ClientId, u32)`).
+  - Добавлены `wl_data_device_manager`, `wl_subcompositor`, встроенный захват кадров (`screenshot` / `record`) и нативный Wayland-клиент `demo_window`.
+  - Записаны и проверены визуально: `media/duopointer-8agents-dualwindow.png`, `.mp4`, `.gif` (2 независимых окна одновременно `ACTIVATED`, 8 ИИ-агентов + Human одновременно тянут 8 слайдеров).
+  - Обновлён `README.md` как витрина проекта с GIF, скриншотом и таблицей upstream-трекера.
+  - Проведён аудит upstream GTK4 `main` (`toolkits/gtk4-multiseat-audit.md`): найдены конкретные баги с хардкодом `gdk_display_get_default_seat()` в `gdk/wayland/gdkpopup-wayland.c:300,1335` и `gdktoplevel-wayland.c:2204`.
+- **Передача (Handoff) / Блокеры:**
+  - Готов первый кандидат на атомарный upstream MR в GTK4 (`gdkpopup-wayland.c`). Следующий шаг: проверить Firefox с `tests/web-testbed/index.html` внутри композитора и написать первый патч GTK4.
