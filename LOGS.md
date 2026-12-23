@@ -92,3 +92,16 @@
   - Скриншот сохранён в `media/duopointer-browser-testbed.png` и добавлен в `README.md`.
 - **Передача (Handoff) / Блокеры:**
   - Следующий шаг: протестировать компиляцию и прогон GTK4 MR #1 в VM, написать MR #2 (`gdktoplevel-wayland.c:2204`), а также начать исследование `ui/ozone/platform/wayland/` в Chromium / `widget/gtk` в Firefox для проброса `pointerType: "mouse"` с разными `pointerId`.
+
+### [2026-12-24 03:01] toolkit + browser + Coordinator | GTK4_MR2 + QT6_BROWSER_AUDITS
+- **Контекст / Цель:** Подготовить независимый GTK4 MR #2, провести аудит Qt6, Firefox и Chromium, настроить remote на GitHub.
+- **Сделано:**
+  - Настроен `origin` на `https://github.com/alexandra-seredkina/duopointer.git` (для `git push` требуется авторизация пользователя).
+  - Написан и экспортирован независимый атомарный патч GTK4 MR #2 (`patches/gtk4/0002-wayland-Use-the-seat-with-the-latest-implicit-grab-f.patch`, +31/-1 строк) + `MR-0002-description.md`. Оба патча `0001` и `0002` проверены `git apply --check` против `GTK4 main` (чисто!).
+  - Добавлен воспроизводимый Docker-скрипт `toolkits/verify-gtk4-patches.sh` для изолированной сборки `gdk/libgdk.a` в Fedora 42.
+  - Проведены точечные аудиты upstream:
+    - **Qt 6** (`toolkits/qt6-multiseat-audit.md`): `QWaylandDisplay` уже поддерживает `mInputDevices`, найдены 2 цели в `qwaylandinputdevice.cpp` (`QPointingDevice` для мыши per-seat и `lastInputDevice()`).
+    - **Firefox** (`browser/browser-wayland-audit.md`): найден точный хардкод `widget/gtk/nsWindow.cpp:870` (`aGeckoEvent.pointerId = 1;`) — идеальная цель для минимального W3C Pointer Events патча.
+    - **Chromium** (`browser/browser-wayland-audit.md`): `WaylandConnection` хранит единственный `seat_`, `WaylandEventSource` — единственный `pointer_location_`; расписан план из 3 атомарных CL.
+- **Передача (Handoff) / Блокеры:**
+  - Готово к пушу на GitHub (`git push -u origin main`) и запуску `toolkits/verify-gtk4-patches.sh` для финальной проверки компиляции GTK4 перед отправкой MR #1 и MR #2 на `gitlab.gnome.org`.
