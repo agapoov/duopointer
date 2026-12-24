@@ -387,9 +387,19 @@ impl Dispatch<XdgSurface, WlSurface> for CompositorState {
                 state.next_window_id += 1;
 
                 let toplevel = data_init.init(id, wid);
-                // Place windows using --win-size override or edge-to-edge 50/50 split
+                // Place windows using --win-size override, --layout pentest (2 left + 1 right), or 50/50 split
                 let (wx, wy, ww, wh) = if let Some((iw, ih)) = state.initial_win_size {
                     (24, 46, iw, ih)
+                } else if state.layout_mode == "pentest" {
+                    let half_w = (state.width / 2) as i32;
+                    let half_h = (state.height as i32 - 48) / 2;
+                    let full_h = state.height as i32 - 24;
+                    match wid {
+                        1 => (0, 24, half_w - 2, half_h),
+                        2 => (0, 24 + half_h + 24, half_w - 2, full_h - half_h - 24),
+                        3 => (half_w, 24, state.width as i32 - half_w, full_h),
+                        _ => (60, 70, 580, 480),
+                    }
                 } else if wid == 1 {
                     (12, 36, 622, 646)
                 } else if wid == 2 {

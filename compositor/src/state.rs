@@ -128,6 +128,7 @@ pub struct CompositorState {
     pub height: u32,
     pub seat_count: u32,
     pub initial_win_size: Option<(i32, i32)>,
+    pub layout_mode: String,
     pub next_window_id: u32,
     pub next_serial: u32,
     pub start_time: std::time::Instant,
@@ -153,6 +154,7 @@ impl CompositorState {
         height: u32,
         seat_count: u32,
         initial_win_size: Option<(i32, i32)>,
+        layout_mode: String,
         debug_input: bool,
     ) -> Self {
         let mut cursors = HashMap::new();
@@ -166,6 +168,7 @@ impl CompositorState {
             height,
             seat_count: seat_count.max(1),
             initial_win_size,
+            layout_mode,
             next_window_id: 1,
             next_serial: 1,
             start_time: std::time::Instant::now(),

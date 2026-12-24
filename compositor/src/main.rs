@@ -226,6 +226,23 @@ fn main() {
             Some((ww, hh))
         });
 
+    let output_size: (u32, u32) = args
+        .windows(2)
+        .find(|w| w[0] == "--output-size")
+        .and_then(|w| {
+            let mut parts = w[1].split('x');
+            let ww = parts.next()?.parse().ok()?;
+            let hh = parts.next()?.parse().ok()?;
+            Some((ww, hh))
+        })
+        .unwrap_or((1280, 720));
+
+    let layout_mode: String = args
+        .windows(2)
+        .find(|w| w[0] == "--layout")
+        .map(|w| w[1].clone())
+        .unwrap_or_else(|| "split".to_string());
+
     let display: Display<CompositorState> = Display::new().expect("create wayland display");
     wayland::register_globals(&display.handle(), seat_count);
 
@@ -251,7 +268,14 @@ fn main() {
     let mut app = DuoPointerApp {
         display,
         listener,
-        state: CompositorState::new(1280, 720, seat_count, initial_win_size, debug_input),
+        state: CompositorState::new(
+            output_size.0,
+            output_size.1,
+            seat_count,
+            initial_win_size,
+            layout_mode,
+            debug_input,
+        ),
         gateway,
         window: None,
         surface: None,
