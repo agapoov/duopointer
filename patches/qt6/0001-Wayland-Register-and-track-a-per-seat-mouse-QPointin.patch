@@ -1,4 +1,7 @@
-From: Aleksandra Seredkina <140647795+alexandra-seredkina@users.noreply.github.com>
+From 2592ec3ad60f6cfd12583d716fc84996b85ef45e Mon Sep 17 00:00:00 2001
+From: Aleksandra Seredkina
+ <140647795+alexandra-seredkina@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 04:11:34 +0400
 Subject: [PATCH] Wayland: Register and track a per-seat mouse QPointingDevice
 
 QWaylandWindow::handleMouse() and QWaylandInputDevice::Pointer::pointer_frame()
@@ -10,54 +13,39 @@ and TouchScreen QPointingDevices, never registering a Mouse QPointingDevice
 per seat. In addition, Wayland does not guarantee wl_seat.name arrives before
 wl_seat.capabilities (and wl_seat v1 compositors omit wl_seat.name entirely).
 
-Fix all four issues:
+Fix all three issues:
 1. Register a per-seat QPointingDevice (DeviceType::Mouse, PointerType::Generic,
    systemId = wl_proxy_get_id) when WL_SEAT_CAPABILITY_POINTER is advertised,
    and defer destruction via deleteLater() when pointer capability is removed
    to avoid use-after-free with asynchronously queued WSI MouseEvents.
 2. Update mPointerDevice/mTouchPadDevice/mTouchDevice seatName in seat_name()
-   (including <QtGui/private/qinputdevice_p.h>) if capabilities arrived first.
-3. Expose QWaylandInputDevice::pointerDevice() const so handleMouse(),
-   pointer_frame(), and flushFrameEvent() (wheel) use the exact seat's mouse
-   device directly without O(N) seat-name lookup.
+   if capabilities arrived before name.
+3. Expose QWaylandInputDevice::pointerDevice() const so handleMouse() and
+   pointer_frame() use the exact seat's mouse device directly without
+   seat-name lookup.
 
 [ChangeLog][Platform Specific Changes][Wayland] Register and track a dedicated
 mouse QPointingDevice per wl_seat with deferred hot-unplug cleanup and
 seat_name ordering support.
 ---
- src/plugins/platforms/wayland/qwaylandinputdevice.cpp | 36 ++++++++++++++++++++++++---
- src/plugins/platforms/wayland/qwaylandinputdevice_p.h |  2 ++
- src/plugins/platforms/wayland/qwaylandwindow.cpp      |  5 +++-
- 3 files changed, 39 insertions(+), 4 deletions(-)
+ .../platforms/wayland/qwaylandinputdevice.cpp | 30 +++++++++++++++++--
+ .../platforms/wayland/qwaylandinputdevice_p.h |  2 ++
+ .../platforms/wayland/qwaylandwindow.cpp      |  4 ++-
+ 3 files changed, 33 insertions(+), 3 deletions(-)
 
-diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice_p.h b/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
---- a/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
-+++ b/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
-@@ -112,6 +112,7 @@ public:
-     Keyboard *keyboard() const;
-     Pointer *pointer() const;
-     Touch *touch() const;
-+    const QPointingDevice *pointerDevice() const { return mPointerDevice; }
- 
-     QWaylandWindow *keyboardFocus() const;
-     QWaylandWindow *pointerFocus() const;
-@@ -214,6 +215,7 @@ protected:
-     QtWaylandClient::QWaylandDataDevice *mDataDevice = nullptr;
- #endif
-     QWaylandCursorTheme *mCursorTheme = nullptr;
-+    QPointingDevice *mPointerDevice = nullptr;
-     QPointingDevice *mTouchDevice = nullptr;
-     QPointingDevice *mTouchPadDevice = nullptr;
- 
 diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp b/src/plugins/platforms/wayland/qwaylandinputdevice.cpp
+index d18a8e9..ece5e15 100644
 --- a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp
 +++ b/src/plugins/platforms/wayland/qwaylandinputdevice.cpp
 @@ -56,6 +56,7 @@
+ 
  #include <QtGui/QGuiApplication>
  #include <QtGui/QPointingDevice>
 +#include <QtGui/private/qinputdevice_p.h>
  
-@@ -413,6 +414,17 @@ void QWaylandInputDevice::seat_capabilities(uint32_t caps)
+ QT_BEGIN_NAMESPACE
+ 
+@@ -414,6 +415,17 @@ void QWaylandInputDevice::seat_capabilities(uint32_t caps)
  
      if (mCaps & WL_SEAT_CAPABILITY_POINTER && !mPointer) {
          mPointer.reset(createPointer(this));
@@ -75,7 +63,7 @@ diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp b/src/plugins
  
          auto *pointerGestures = mQDisplay->pointerGestures();
          if (pointerGestures) {
-@@ -426,6 +438,10 @@ void QWaylandInputDevice::seat_capabilities(uint32_t caps)
+@@ -428,6 +440,10 @@ void QWaylandInputDevice::seat_capabilities(uint32_t caps)
          }
      } else if (!(mCaps & WL_SEAT_CAPABILITY_POINTER) && mPointer) {
          mPointer.reset();
@@ -86,11 +74,12 @@ diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp b/src/plugins
          mPointerGesturePinch.reset();
          mPointerGestureSwipe.reset();
      }
-@@ -445,6 +461,13 @@ void QWaylandInputDevice::seat_capabilities(uint32_t caps)
+@@ -451,6 +467,14 @@ void QWaylandInputDevice::seat_capabilities(uint32_t caps)
  void QWaylandInputDevice::seat_name(const QString &name)
  {
      mSeatName = name;
-+    QMutexLocker locker(&QInputDevicePrivate::devicesMutex);
++    // seat_name() is dispatched on the GUI thread; update registered devices
++    // in case wl_seat.capabilities arrived before wl_seat.name.
 +    if (mPointerDevice)
 +        QInputDevicePrivate::get(mPointerDevice)->seatName = name;
 +    if (mTouchPadDevice)
@@ -99,7 +88,9 @@ diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp b/src/plugins
 +        QInputDevicePrivate::get(mTouchDevice)->seatName = name;
  }
  
-@@ -1229,8 +1252,10 @@ void QWaylandInputDevice::Pointer::pointer_frame()
+ QWaylandInputDevice::Keyboard *QWaylandInputDevice::createKeyboard(QWaylandInputDevice *device)
+@@ -1228,9 +1252,11 @@ void QWaylandInputDevice::Pointer::flushFrameEvent()
+         } else if (mFrameData.event->type == QEvent::MouseButtonRelease) {
              // If the window has been destroyed, we still need to report an up event, but it can't
              // be handled by the destroyed window (obviously), so send the event here instead.
 +            const QPointingDevice *device = mParent->pointerDevice()
@@ -110,12 +101,33 @@ diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice.cpp b/src/plugins
 -                    QPointingDevice::primaryPointingDevice(mParent->seatname()), event->local,
 +                    nullptr, event->timestamp, device, event->local,
                      event->global, event->buttons, event->button, event->type,
-                     event->modifiers);
-         }
+                     event->modifiers); // , Qt::MouseEventSource source =
+                                        // Qt::MouseEventNotSynthesized);
+diff --git a/src/plugins/platforms/wayland/qwaylandinputdevice_p.h b/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
+index 5a9c21d..0886479 100644
+--- a/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
++++ b/src/plugins/platforms/wayland/qwaylandinputdevice_p.h
+@@ -163,6 +163,7 @@ public:
+     QWaylandPointerGestureSwipe *pointerGestureSwipe() const;
+     QWaylandPointerGesturePinch *pointerGesturePinch() const;
+     Touch *touch() const;
++    const QPointingDevice *pointerDevice() const { return mPointerDevice; }
+ 
+ protected:
+     QWaylandDisplay *mQDisplay = nullptr;
+@@ -214,6 +215,7 @@ protected:
+     void seat_name(const QString &name) override;
+     void handleTouchPoint(int id, QEventPoint::State state, const QPointF &surfacePosition = QPoint());
+ 
++    QPointingDevice *mPointerDevice = nullptr;
+     QPointingDevice *mTouchDevice = nullptr;
+     QPointingDevice *mTouchPadDevice = nullptr;
+ 
 diff --git a/src/plugins/platforms/wayland/qwaylandwindow.cpp b/src/plugins/platforms/wayland/qwaylandwindow.cpp
+index 3eb1a50..d218b46 100644
 --- a/src/plugins/platforms/wayland/qwaylandwindow.cpp
 +++ b/src/plugins/platforms/wayland/qwaylandwindow.cpp
-@@ -1164,7 +1164,10 @@ void QWaylandWindow::handleMouse(QWaylandInputDevice *inputDevice, const QWaylan
+@@ -1164,7 +1164,9 @@ void QWaylandWindow::handleMouse(QWaylandInputDevice *inputDevice, const QWaylan
  {
      // There's currently no way to get info about the actual hardware device in use.
      // At least we get the correct seat.
@@ -126,3 +138,6 @@ diff --git a/src/plugins/platforms/wayland/qwaylandwindow.cpp b/src/plugins/plat
      if (e.type == QEvent::Leave) {
          QWindowSystemInterface::handleLeaveEvent(window());
  #if QT_CONFIG(cursor)
+-- 
+2.53.0
+
