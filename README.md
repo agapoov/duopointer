@@ -61,9 +61,11 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design.
 | :--- | :--- | :--- | :--- |
 | **Wayland (`wayland-devel`)** | freedesktop.org | Multi-seat focus & concurrent computer-use RFC + demo | **RFC sent** ([RFC-wayland-devel.md](RFC-wayland-devel.md)) |
 | **GTK 4** | GitLab GNOME | Atomic `GdkSeat` / `GdkDevice` multi-seat grab & titlebar fixes | **MR open** ([gtk!10891](https://gitlab.gnome.org/GNOME/gtk/-/merge_requests/10891), fixes [#8652](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8652), [#8653](https://gitlab.gnome.org/GNOME/gtk/-/work_items/8653)) |
-| **Qt 6 (`qtbase/wayland`)** | Qt Gerrit | Per-seat mouse `QPointingDevice` registration | Patch ready ([Gerrit #1](patches/qt6/GERRIT-0001-description.md)) |
+| **Qt 6 (`qtbase/wayland`)** | Qt Gerrit | Per-seat mouse `QPointingDevice` registration | **Build-verified** (803/803 Ninja targets, 0 warnings — [Gerrit #1](patches/qt6/GERRIT-0001-description.md), [Docker verifier](toolkits/verify-qt6-patch.sh)) |
 | **Firefox** | Bugzilla / Phabricator | `widget/gtk/nsWindow.cpp` per-`GdkDevice` W3C `PointerEvent` `pointerId` | **Filed** ([Bug 2109586](https://bugzilla.mozilla.org/show_bug.cgi?id=2109586)) |
 | **Chromium** | Issue Tracker / Gerrit (`ozone/wayland`) | `WaylandConnection::seats_` + per-seat focus + Blink `PointerEventFactory` | **Filed** ([Issue 600090913](https://issues.chromium.org/issues/600090913)) |
+| **Hyprland** | `hyprpm` Plugin | Native C++23 multi-cursor plugin + Agent Input Gateway (`hyprland-plugin/`) | **Ready** ([hyprland-plugin/README.md](hyprland-plugin/README.md)) |
+| **XFCE / X11 & Linux WMs** | X11 MPX + WM Roadmap | 1-command X11 MPX CLI (`tools/xfce-mpx/`) + Sway/KWin/Mutter matrix | **Ready** ([docs/wm-matrix.md](docs/wm-matrix.md)) |
 
 ---
 
@@ -87,11 +89,15 @@ python3 ../tools/record_browser_demo.py
 
 ---
 
-## Documentation & Audits
+## Documentation, Plugins & Tools
 
 * [ARCHITECTURE.md](ARCHITECTURE.md) — 4-layer architecture & data flow
 * [RFC-wayland-devel.md](RFC-wayland-devel.md) — RFC posted to `wayland-devel@lists.freedesktop.org`
+* [docs/wm-matrix.md](docs/wm-matrix.md) — Linux WM multi-seat audit & upstream roadmap (XFCE/X11, Hyprland, Sway/wlroots, KWin, Mutter)
+* [hyprland-plugin/README.md](hyprland-plugin/README.md) — Native C++23 Hyprland multi-cursor plugin (`hyprpm.toml` + Agent Input Gateway)
+* [tools/xfce-mpx/README.md](tools/xfce-mpx/README.md) — Safe 1-command X11 MPX dual-cursor CLI for XFCE / Xorg desktops
+* [mcp/README.md](mcp/README.md) & [tools/install-local.sh](tools/install-local.sh) — Opt-in stdio MCP server (`duopointer_mcp.py`) and non-invasive `~/.local/bin` installer
 * [toolkits/gtk4-multiseat-audit.md](toolkits/gtk4-multiseat-audit.md) — GTK 4 `gdk/wayland/` multi-seat audit
-* [toolkits/qt6-multiseat-audit.md](toolkits/qt6-multiseat-audit.md) — Qt 6 `qtbase/src/plugins/platforms/wayland/` audit
+* [toolkits/qt6-multiseat-audit.md](toolkits/qt6-multiseat-audit.md) & [toolkits/verify-qt6-patch.sh](toolkits/verify-qt6-patch.sh) — Qt 6 `qtbase` Wayland audit & Docker build verifier
 * [browser/browser-wayland-audit.md](browser/browser-wayland-audit.md) — Firefox & Chromium Wayland multi-seat audit
 * [compositor/README.md](compositor/README.md) & [tools/vm/README.md](tools/vm/README.md) — Build, nested mode, and QEMU/KVM dual-mouse VM guide
