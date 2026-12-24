@@ -1,11 +1,11 @@
 # DuoPointer — N-Seat Multi-Cursor & Multi-Agent Wayland Stack
 
-![DuoPointer Multi-Agent Excel + Live Synced Charts Across Two Real Chromium Windows](media/duopointer-excel-swarm.gif)
+![DuoPointer Real Mozilla Firefox + Real Chromium Running 6 Simultaneous AI Cursors](media/duopointer-firefox-chromium.gif)
 
-**8 parallel AI agents (`AI 01`–`AI 08`) + 1 `Human` cursor** operating simultaneously across **two real unmodified Chromium windows**:
-* **Left window (`Book1.xlsx`):** `AI 01`–`AI 06` walk row-by-row down columns `A`–`F` (each cell highlighted in its agent's exact color), populating an empty XRD calibration spreadsheet in real time.
-* **Right window (`Live Synced Charts`):** Curves grow live via `BroadcastChannel` as cells are filled on the left, while `AI 07`–`AI 08` toggle chart options and sweep the peak inspection crosshair — **both windows remain `Focused` simultaneously**.
-* Full HD video: [media/duopointer-excel-swarm.mp4](media/duopointer-excel-swarm.mp4) | Screenshot: [media/duopointer-excel-swarm.png](media/duopointer-excel-swarm.png)
+**6 simultaneous AI cursors (`AI 01`–`AI 06`) operating across REAL Mozilla Firefox (left) and REAL Chromium (right) at the exact same millisecond** inside `duopointer-compositor`:
+* **Mozilla Firefox (left):** `AI 01` drags `AUTH FIX` (`TODO → DONE`), `AI 02` drags `API TEST` (`TODO → DONE`), and `AI 03` draws a live freehand curve simultaneously.
+* **Chromium (right):** `AI 04` drags `BUILD CI` (`TODO → DONE`), `AI 05` drags `DEPLOY` (`TODO → DONE`), and `AI 06` draws a live freehand curve simultaneously — **impossible with a single mouse**.
+* Full HD video: [media/duopointer-firefox-chromium.mp4](media/duopointer-firefox-chromium.mp4) | Screenshot: [media/duopointer-firefox-chromium.png](media/duopointer-firefox-chromium.png)
 
 **DuoPointer** is a full-stack Linux (Wayland) initiative enabling **N independent parallel cursors (Human + multiple AI agents or multiple physical pointing devices)** on a single desktop — with **concurrent multi-window focus**, **simultaneous intra-window dragging**, and **upstream-first patches** for **GTK4**, **Qt6**, **Firefox**, and **Chromium**.
 

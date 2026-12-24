@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>DuoPointer — Multi-Cursor Action Arena</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: #0b1120; color: #f8fafc; height: 100vh;
+      display: grid; grid-template-rows: 42px 1.25fr 1fr; gap: 10px; padding: 10px;
+      overflow: hidden;
+    }
+    header {
+      background: #1e293b; border: 1px solid #334155; border-radius: 8px;
+      padding: 0 12px; display: flex; align-items: center; justify-content: space-between;
+    }
+    .bname { font-weight: 800; font-size: 14px; letter-spacing: 0.03em; }
+    .pill {
+      padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800;
+      background: #065f46; color: #6ee7b7;
+    }
+    .board {
+      position: relative; background: #111827; border: 1px solid #334155;
+      border-radius: 10px; display: grid; grid-template-columns: 1fr 1fr;
+      overflow: hidden; touch-action: none;
+    }
+    .col {
+      padding: 10px; border-right: 1px dashed #334155;
+      display: flex; flex-direction: column;
+    }
+    .col:last-child { border-right: none; background: rgba(16, 185, 129, 0.06); }
+    .col-title {
+      font-size: 11px; font-weight: 800; text-transform: uppercase;
+      letter-spacing: 0.08em; color: #94a3b8; margin-bottom: 8px;
+    }
+    .card {
+      position: absolute; width: 170px; height: 64px; border-radius: 10px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 14px; color: #fff; touch-action: none;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45); border: 2px solid rgba(255,255,255,0.25);
+    }
+    .card.grabbed { border-color: #fff; transform: scale(1.04); }
+    .card.done { box-shadow: 0 0 18px rgba(52, 211, 153, 0.55); }
+    .pad-wrap {
+      position: relative; background: #111827; border: 1px solid #334155;
+      border-radius: 10px; overflow: hidden; display: flex; flex-direction: column;
+    }
+    .pad-hdr {
+      padding: 6px 10px; font-size: 11px; font-weight: 700; color: #94a3b8;
+      background: #1e293b; border-bottom: 1px solid #334155;
+      display: flex; justify-content: space-between;
+    }
+    canvas { flex: 1; width: 100%; height: 100%; display: block; touch-action: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="bname" id="bname">BROWSER</span>
+    <span class="pill" id="pill">FOCUSED • ACTIVE CURSORS: 0</span>
+  </header>
+
+  <div class="board" id="board">
+    <div class="col"><div class="col-title">TODO (Drag Simultaneously ->)</div></div>
+    <div class="col"><div class="col-title" style="color:#34d399;">DONE ✓</div></div>
+    <div class="card" id="card1" style="left:22px; top:48px; background:#2563eb;">
+      <span id="c1t">TASK #1</span><small style="font-size:10px;opacity:0.85;">parallel drag</small>
+    </div>
+    <div class="card" id="card2" style="left:22px; top:132px; background:#dc2626;">
+      <span id="c2t">TASK #2</span><small style="font-size:10px;opacity:0.85;">parallel drag</small>
+    </div>
+  </div>
+
+  <div class="pad-wrap">
+    <div class="pad-hdr">
+      <span>SIMULTANEOUS FREEHAND CANVAS (WHILE CARDS ARE DRAGGED ABOVE)</span>
+      <span id="stroke-cnt" style="color:#38bdf8;">Strokes: 0</span>
+    </div>
+    <canvas id="pad"></canvas>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const mode = params.get('browser') || 'BROWSER';
+    document.getElementById('bname').textContent = mode;
+    if (mode.includes('FIREFOX')) {
+      document.getElementById('bname').style.color = '#fb923c';
+      document.getElementById('c1t').textContent = 'AUTH FIX';
+      document.getElementById('c2t').textContent = 'API TEST';
+    } else {
+      document.getElementById('bname').style.color = '#60a5fa';
+      document.getElementById('card1').style.background = '#9333ea';
+      document.getElementById('card2').style.background = '#d97706';
+      document.getElementById('c1t').textContent = 'BUILD CI';
+      document.getElementById('c2t').textContent = 'DEPLOY';
+    }
+
+    const pill = document.getElementById('pill');
+    const active = new Set();
+    let focused = true;
+    function updPill() {
+      pill.textContent = `${focused ? 'FOCUSED' : 'BLURRED'} • ACTIVE CURSORS: ${active.size}`;
+    }
+    window.addEventListener('focus', () => { focused = true; updPill(); });
+    window.addEventListener('blur', () => { focused = false; updPill(); });
+    window.addEventListener('pointerdown', (e) => { active.add(e.pointerId); updPill(); });
+    for (const ev of ['pointerup', 'pointercancel']) {
+      window.addEventListener(ev, (e) => { active.delete(e.pointerId); updPill(); });
+    }
+
+    // Independent simultaneous card dragging
+    const board = document.getElementById('board');
+    for (const id of ['card1', 'card2']) {
+      const card = document.getElementById(id);
+      let cap = null, ox = 0, oy = 0;
+      card.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        cap = e.pointerId;
+        card.setPointerCapture(e.pointerId);
+        card.classList.add('grabbed');
+        const r = card.getBoundingClientRect();
+        ox = e.clientX - r.left;
+        oy = e.clientY - r.top;
+      });
+      card.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== cap) return;
+        const br = board.getBoundingClientRect();
+        const nx = Math.max(8, Math.min(br.width - card.offsetWidth - 8, e.clientX - br.left - ox));
+        const ny = Math.max(32, Math.min(br.height - card.offsetHeight - 8, e.clientY - br.top - oy));
+        card.style.left = `${nx}px`;
+        card.style.top = `${ny}px`;
+        if (nx > br.width * 0.45) card.classList.add('done');
+        else card.classList.remove('done');
+      });
+      for (const ev of ['pointerup', 'pointercancel']) {
+        card.addEventListener(ev, (e) => {
+          if (e.pointerId === cap) { cap = null; card.classList.remove('grabbed'); }
+        });
+      }
+    }
+
+    // Simultaneous freehand drawing canvas
+    const pad = document.getElementById('pad');
+    const ctx = pad.getContext('2d');
+    const strokeCnt = document.getElementById('stroke-cnt');
+    const drawLast = new Map();
+    let pts = 0;
+
+    function fitPad() {
+      const r = pad.getBoundingClientRect();
+      if (pad.width !== Math.floor(r.width) || pad.height !== Math.floor(r.height)) {
+        pad.width = Math.max(100, Math.floor(r.width));
+        pad.height = Math.max(80, Math.floor(r.height));
+      }
+    }
+    setTimeout(fitPad, 60);
+
+    const drawCol = mode.includes('FIREFOX') ? '#10b981' : '#ec4899';
+    pad.addEventListener('pointerdown', (e) => {
+      fitPad();
+      const r = pad.getBoundingClientRect();
+      drawLast.set(e.pointerId, [e.clientX - r.left, e.clientY - r.top]);
+      pad.setPointerCapture(e.pointerId);
+    });
+    pad.addEventListener('pointermove', (e) => {
+      if (!drawLast.has(e.pointerId)) return;
+      const r = pad.getBoundingClientRect();
+      const x = e.clientX - r.left, y = e.clientY - r.top;
+      const [px, py] = drawLast.get(e.pointerId);
+      ctx.strokeStyle = drawCol;
+      ctx.lineWidth = 5;
+      ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke();
+      drawLast.set(e.pointerId, [x, y]);
+      pts++;
+      strokeCnt.textContent = `Live Draw Points: ${pts}`;
+    });
+    for (const ev of ['pointerup', 'pointercancel']) {
+      pad.addEventListener(ev, (e) => drawLast.delete(e.pointerId));
+    }
+  </script>
+</body>
+</html>

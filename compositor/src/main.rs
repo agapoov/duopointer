@@ -145,7 +145,8 @@ impl ApplicationHandler for DuoPointerApp {
         if self.window.is_none() {
             let attrs = Window::default_attributes()
                 .with_title("DuoPointer — N-Seat Multi-Agent Wayland Compositor")
-                .with_inner_size(LogicalSize::new(self.state.width, self.state.height));
+                .with_inner_size(LogicalSize::new(self.state.width, self.state.height))
+                .with_resizable(false);
             let win = Arc::new(event_loop.create_window(attrs).expect("create winit window"));
             win.set_cursor_visible(false);
             let ctx = Context::new(Arc::clone(&win)).expect("create softbuffer context");

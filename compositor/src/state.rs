@@ -138,6 +138,8 @@ pub struct CompositorState {
     pub pending_buffers: HashMap<(ClientId, u32), Option<WlBuffer>>,
     pub buffer_data: HashMap<(ClientId, u32), BufferData>,
     pub surface_to_window: HashMap<(ClientId, u32), u32>,
+    /// Maps child subsurface (ClientId, surface_id) -> (parent_surface_id, offset_x, offset_y)
+    pub subsurfaces: HashMap<(ClientId, u32), (u32, i32, i32)>,
     pub frame_callbacks: Vec<WlCallback>,
     pub debug_input: bool,
     pub pending_screenshot: Option<String>,
@@ -174,6 +176,7 @@ impl CompositorState {
             pending_buffers: HashMap::new(),
             buffer_data: HashMap::new(),
             surface_to_window: HashMap::new(),
+            subsurfaces: HashMap::new(),
             frame_callbacks: Vec::new(),
             debug_input,
             pending_screenshot: None,

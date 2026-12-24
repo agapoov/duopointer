@@ -138,28 +138,69 @@ impl Dispatch<WlSurface, ()> for CompositorState {
                 if let Some(Some(buf)) = state.pending_buffers.remove(&key) {
                     let bkey = (client.id(), buf.id().protocol_id());
                     if let Some(bdata) = state.buffer_data.get(&bkey).cloned() {
-                        if let Some(&wid) = state.surface_to_window.get(&key) {
+                        // Resolve either a direct toplevel window OR a child wl_subsurface (e.g. Firefox WebRender)
+                        let resolved = if let Some(&wid) = state.surface_to_window.get(&key) {
+                            Some((wid, 0i32, 0i32, false))
+                        } else if let Some(&(parent_sid, ox, oy)) = state.subsurfaces.get(&key) {
+                            state
+                                .surface_to_window
+                                .get(&(client.id(), parent_sid))
+                                .map(|&wid| (wid, ox, oy, true))
+                        } else {
+                            None
+                        };
+
+                        if let Some((wid, ox, oy, is_sub)) = resolved {
                             if let Ok(mmap) = unsafe { Mmap::map(&bdata.pool.fd) } {
                                 let w = bdata.width.max(0) as usize;
                                 let h = bdata.height.max(0) as usize;
                                 let stride = bdata.stride.max(0) as usize;
-                                let mut pixels = vec![0u32; w * h];
-                                for y in 0..h {
-                                    let row_off = bdata.offset + y * stride;
-                                    for x in 0..w {
-                                        let px_off = row_off + x * 4;
-                                        if px_off + 4 <= mmap.len() {
-                                            let b = mmap[px_off] as u32;
-                                            let g = mmap[px_off + 1] as u32;
-                                            let r = mmap[px_off + 2] as u32;
-                                            pixels[y * w + x] = (r << 16) | (g << 8) | b;
+                                if !is_sub {
+                                    let mut pixels = vec![0u32; w * h];
+                                    for y in 0..h {
+                                        let row_off = bdata.offset + y * stride;
+                                        for x in 0..w {
+                                            let px_off = row_off + x * 4;
+                                            if px_off + 4 <= mmap.len() {
+                                                let b = mmap[px_off] as u32;
+                                                let g = mmap[px_off + 1] as u32;
+                                                let r = mmap[px_off + 2] as u32;
+                                                pixels[y * w + x] = (r << 16) | (g << 8) | b;
+                                            }
                                         }
                                     }
-                                }
-                                if let Some(win) = state.get_window_mut(wid) {
-                                    win.width = bdata.width;
-                                    win.height = bdata.height;
-                                    win.pixels = pixels;
+                                    if let Some(win) = state.get_window_mut(wid) {
+                                        win.width = bdata.width;
+                                        win.height = bdata.height;
+                                        win.pixels = pixels;
+                                    }
+                                } else if let Some(win) = state.get_window_mut(wid) {
+                                    let ww = win.width.max(1) as usize;
+                                    let wh = win.height.max(1) as usize;
+                                    if win.pixels.len() != ww * wh {
+                                        win.pixels.resize(ww * wh, 0x111827);
+                                    }
+                                    for y in 0..h {
+                                        let dy = oy + y as i32;
+                                        if dy < 0 || dy >= wh as i32 {
+                                            continue;
+                                        }
+                                        let row_off = bdata.offset + y * stride;
+                                        for x in 0..w {
+                                            let dx = ox + x as i32;
+                                            if dx < 0 || dx >= ww as i32 {
+                                                continue;
+                                            }
+                                            let px_off = row_off + x * 4;
+                                            if px_off + 4 <= mmap.len() {
+                                                let b = mmap[px_off] as u32;
+                                                let g = mmap[px_off + 1] as u32;
+                                                let r = mmap[px_off + 2] as u32;
+                                                win.pixels[dy as usize * ww + dx as usize] =
+                                                    (r << 16) | (g << 8) | b;
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -346,13 +387,13 @@ impl Dispatch<XdgSurface, WlSurface> for CompositorState {
                 state.next_window_id += 1;
 
                 let toplevel = data_init.init(id, wid);
-                // Place windows using --win-size override or side-by-side layout
+                // Place windows using --win-size override or edge-to-edge 50/50 split
                 let (wx, wy, ww, wh) = if let Some((iw, ih)) = state.initial_win_size {
                     (24, 46, iw, ih)
                 } else if wid == 1 {
-                    (24, 52, 600, 610)
+                    (12, 36, 622, 646)
                 } else if wid == 2 {
-                    (652, 52, 600, 610)
+                    (646, 36, 622, 646)
                 } else {
                     let offset = ((wid - 1) as i32 * 40) % 240;
                     (60 + offset, 70 + offset, 580, 480)
@@ -595,30 +636,44 @@ impl GlobalDispatch<WlSubcompositor, ()> for CompositorState {
 
 impl Dispatch<WlSubcompositor, ()> for CompositorState {
     fn request(
-        _state: &mut Self,
-        _client: &Client,
+        state: &mut Self,
+        client: &Client,
         _resource: &WlSubcompositor,
         request: wl_subcompositor::Request,
         _data: &(),
         _dh: &DisplayHandle,
         data_init: &mut DataInit<'_, Self>,
     ) {
-        if let wl_subcompositor::Request::GetSubsurface { id, .. } = request {
-            data_init.init(id, ());
+        if let wl_subcompositor::Request::GetSubsurface {
+            id,
+            surface,
+            parent,
+        } = request
+        {
+            let sid = CompositorState::surface_id(&surface);
+            let pid = CompositorState::surface_id(&parent);
+            state.subsurfaces.insert((client.id(), sid), (pid, 0, 0));
+            data_init.init(id, sid);
         }
     }
 }
 
-impl Dispatch<WlSubsurface, ()> for CompositorState {
+impl Dispatch<WlSubsurface, u32> for CompositorState {
     fn request(
-        _state: &mut Self,
-        _client: &Client,
+        state: &mut Self,
+        client: &Client,
         _resource: &WlSubsurface,
-        _request: wl_subsurface::Request,
-        _data: &(),
+        request: wl_subsurface::Request,
+        sid: &u32,
         _dh: &DisplayHandle,
         _data_init: &mut DataInit<'_, Self>,
     ) {
+        if let wl_subsurface::Request::SetPosition { x, y } = request {
+            if let Some(entry) = state.subsurfaces.get_mut(&(client.id(), *sid)) {
+                entry.1 = x;
+                entry.2 = y;
+            }
+        }
     }
 }
 
