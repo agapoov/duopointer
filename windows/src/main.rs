@@ -57,7 +57,7 @@ fn parse_args() -> CliArgs {
 #[cfg(windows)]
 fn run(cli: CliArgs) -> Result<(), String> {
     let mut engine = injector::WindowsPointerEngine::new(cli.max_pointers)?;
-    let hud = if cli.overlay {
+    let mut hud = if cli.overlay {
         match overlay::MultiCursorOverlay::new(
             engine.virtual_x,
             engine.virtual_y,
@@ -123,16 +123,38 @@ fn run(cli: CliArgs) -> Result<(), String> {
                     }
                     Err(e) => GatewayReply::err(e),
                 },
-                GatewayCommand::Move { id, x, y } => match engine.move_agent(id, x, y) {
-                    Ok(()) => {
-                        dirty = true;
-                        GatewayReply::ok("accepted")
+                GatewayCommand::Move { id, x, y } => {
+                    if let Some(ref mut h) = hud {
+                        if engine.has_active_contacts() {
+                            h.before_touch_inject(&engine.active_contact_points());
+                        }
                     }
-                    Err(e) => GatewayReply::err(e),
-                },
+                    match engine.move_agent(id, x, y) {
+                        Ok(()) => {
+                            dirty = true;
+                            GatewayReply::ok("accepted")
+                        }
+                        Err(e) => GatewayReply::err(e),
+                    }
+                }
                 GatewayCommand::Button { id, button, pressed } => {
+                    if button.eq_ignore_ascii_case("left") {
+                        if let Some(ref mut h) = hud {
+                            let mut pts = engine.active_contact_points();
+                            if let Some(a) = engine.agents.get(&id) {
+                                pts.push((a.x.round() as i32, a.y.round() as i32));
+                            }
+                            h.before_touch_inject(&pts);
+                        }
+                    }
                     match engine.set_button(id, &button, pressed) {
                         Ok(()) => {
+                            if button.eq_ignore_ascii_case("left") {
+                                if let Some(ref mut h) = hud {
+                                    let pts = engine.active_contact_points();
+                                    h.sync_human_cursor(!pts.is_empty(), &pts);
+                                }
+                            }
                             dirty = true;
                             GatewayReply::ok("accepted")
                         }
@@ -168,8 +190,13 @@ fn run(cli: CliArgs) -> Result<(), String> {
             }
         }
 
+        if let Some(ref mut h) = hud {
+            let pts = engine.active_contact_points();
+            h.sync_human_cursor(!pts.is_empty(), &pts);
+        }
+
         if dirty && last_render.elapsed() >= frame_budget {
-            if let Some(ref h) = hud {
+            if let Some(ref mut h) = hud {
                 h.render(&engine.agents);
             }
             dirty = false;
@@ -177,7 +204,7 @@ fn run(cli: CliArgs) -> Result<(), String> {
         }
 
         if processed == 0 {
-            std::thread::sleep(Duration::from_millis(4));
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 }

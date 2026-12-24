@@ -399,6 +399,14 @@ mod win32 {
             self.agents.values().map(AgentCursor::snapshot).collect()
         }
 
+        pub fn has_active_contacts(&self) -> bool {
+            !self.active_contacts.is_empty()
+        }
+
+        pub fn active_contact_points(&self) -> Vec<(i32, i32)> {
+            self.active_contacts.values().copied().collect()
+        }
+
         fn post_right_click_message(&self, x: i32, y: i32, pressed: bool) {
             unsafe {
                 let hwnd = WindowFromPoint(POINT { x, y });
