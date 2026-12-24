@@ -1,0 +1,10 @@
+[repository]
+name = "duopointer"
+
+[duopointer]
+description = "Multi-agent N-cursor virtual input gateway and overlay for Hyprland"
+authors = ["Aleksandra Seredkina"]
+output = "duopointer.so"
+build = [
+    "make all"
+]
