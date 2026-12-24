@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Live Synced Charts — Book1.xlsx</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: #f3f4f6; color: #111827; height: 100vh;
+      display: grid; grid-template-rows: 34px 1fr; overflow: hidden;
+    }
+    .ribbon {
+      background: #1e3a8a; color: #fff; padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between; font-size: 12px;
+    }
+    .pill {
+      background: rgba(255,255,255,0.2); padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11px;
+    }
+    .grid {
+      display: grid; grid-template-columns: 1fr; grid-template-rows: 1.15fr 0.85fr;
+      gap: 8px; padding: 8px; height: 100%;
+    }
+    .card {
+      background: #fff; border: 1px solid #d1d5db; border-radius: 6px;
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .hdr {
+      background: #f9fafb; border-bottom: 1px solid #e5e7eb;
+      padding: 5px 10px; font-size: 11px; font-weight: 700; color: #374151;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .controls { display: flex; gap: 6px; }
+    .chip {
+      padding: 2px 7px; border: 1px solid #cbd5e1; border-radius: 4px;
+      background: #fff; font-size: 10px; cursor: pointer; touch-action: none;
+    }
+    .chip.on { background: #2563eb; color: #fff; border-color: #1d4ed8; }
+    canvas { flex: 1; width: 100%; height: 100%; display: block; touch-action: none; }
+  </style>
+</head>
+<body>
+  <div class="ribbon">
+    <strong>Live Charts (Synced from Book1.xlsx)</strong>
+    <span class="pill" id="pts">Plotted Points: 0 | Focused</span>
+  </div>
+  <div class="grid">
+    <div class="card">
+      <div class="hdr">
+        <span>XRD Intensity vs 2θ (Real-time as Excel cells fill)</span>
+        <div class="controls">
+          <span class="chip on" id="btn-grid">Grid</span>
+          <span class="chip" id="btn-dots">Markers</span>
+          <span class="chip" id="btn-fill">Area Fill</span>
+        </div>
+      </div>
+      <canvas id="lineChart"></canvas>
+    </div>
+    <div class="card">
+      <div class="hdr">
+        <span>Peak Intensity by Temperature (400–700 °C)</span>
+        <span id="peak-info" style="color:#2563eb;">Max: 0.000</span>
+      </div>
+      <canvas id="barChart"></canvas>
+    </div>
+  </div>
+  <script>
+    const ROWS = 14;
+    const cols = ['#dc2626', '#059669', '#9333ea', '#d97706'];
+    const labels = ['400 °C', '500 °C', '600 °C', '700 °C'];
+    // data[colIndex 0..3][row 0..13] = number | null
+    const data = Array.from({ length: 4 }, () => Array(ROWS).fill(null));
+    let totalPoints = 0;
+    let showGrid = true, showDots = false, showFill = false;
+    let markerX = null;
+
+    const ptsEl = document.getElementById('pts');
+    const peakInfo = document.getElementById('peak-info');
+    const bc = new BroadcastChannel('duopointer-excel-sync');
+
+    bc.onmessage = (ev) => {
+      const m = ev.data;
+      if (m && m.type === 'cell' && m.c >= 1 && m.c <= 4) {
+        const si = m.c - 1;
+        if (data[si][m.r] === null) totalPoints++;
+        data[si][m.r] = m.val;
+        ptsEl.textContent = `Plotted Points: ${totalPoints} / 56 | Focused`;
+        draw();
+      }
+    };
+
+    function fit(c) {
+      const r = c.getBoundingClientRect();
+      if (c.width !== Math.floor(r.width) || c.height !== Math.floor(r.height)) {
+        c.width = Math.max(100, Math.floor(r.width));
+        c.height = Math.max(80, Math.floor(r.height));
+      }
+    }
+
+    function draw() {
+      const lc = document.getElementById('lineChart'); fit(lc);
+      const ctx = lc.getContext('2d');
+      ctx.clearRect(0, 0, lc.width, lc.height);
+
+      const padL = 38, padR = 16, padT = 16, padB = 24;
+      const pw = lc.width - padL - padR;
+      const ph = lc.height - padT - padB;
+
+      if (showGrid) {
+        ctx.strokeStyle = '#e5e7eb'; ctx.lineWidth = 1;
+        for (let g = 0; g <= 4; g++) {
+          const y = padT + (ph * g) / 4;
+          ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+        }
+      }
+
+      // Axes
+      ctx.strokeStyle = '#6b7280'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.moveTo(padL, padT); ctx.lineTo(padL, padT + ph); ctx.lineTo(padL + pw, padT + ph); ctx.stroke();
+
+      let globalMax = 0;
+      for (let s = 0; s < 4; s++) {
+        ctx.beginPath();
+        ctx.strokeStyle = cols[s];
+        ctx.lineWidth = 2.4;
+        let started = false;
+        const pts = [];
+        for (let r = 0; r < ROWS; r++) {
+          const v = data[s][r];
+          if (v === null) continue;
+          if (v > globalMax) globalMax = v;
+          const x = padL + (r / (ROWS - 1)) * pw;
+          const y = padT + ph - (Math.min(2.3, v) / 2.3) * ph;
+          pts.push([x, y]);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        if (showFill && pts.length > 1) {
+          ctx.lineTo(pts[pts.length - 1][0], padT + ph);
+          ctx.lineTo(pts[0][0], padT + ph);
+          ctx.closePath();
+          ctx.fillStyle = cols[s] + '22';
+          ctx.fill();
+        }
+        if (showDots) {
+          ctx.fillStyle = cols[s];
+          for (const [x, y] of pts) {
+            ctx.beginPath(); ctx.arc(x, y, 3.5, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+
+      if (markerX !== null) {
+        ctx.strokeStyle = '#0ea5e9'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.moveTo(markerX, padT); ctx.lineTo(markerX, padT + ph); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      peakInfo.textContent = `Max: ${globalMax.toFixed(3)}`;
+
+      // Bar chart of current column maxes
+      const bc2 = document.getElementById('barChart'); fit(bc2);
+      const bctx = bc2.getContext('2d');
+      bctx.clearRect(0, 0, bc2.width, bc2.height);
+      const bw = (bc2.width - 80) / 4;
+      for (let s = 0; s < 4; s++) {
+        let m = 0;
+        for (const v of data[s]) if (v !== null && v > m) m = v;
+        const h = (m / 2.3) * (bc2.height - 46);
+        const bx = 26 + s * (bw + 10);
+        const by = bc2.height - 24 - h;
+        bctx.fillStyle = cols[s];
+        bctx.fillRect(bx, by, bw, Math.max(2, h));
+        bctx.fillStyle = '#111827'; bctx.font = 'bold 11px monospace';
+        bctx.fillText(m.toFixed(2), bx + 8, Math.max(14, by - 5));
+        bctx.fillStyle = '#4b5563'; bctx.font = '11px sans-serif';
+        bctx.fillText(labels[s], bx + 8, bc2.height - 8);
+      }
+    }
+
+    function toggle(el, fn) {
+      el.addEventListener('pointerdown', (e) => {
+        e.stopPropagation();
+        el.classList.toggle('on');
+        fn();
+        draw();
+      });
+    }
+    toggle(document.getElementById('btn-grid'), () => showGrid = !showGrid);
+    toggle(document.getElementById('btn-dots'), () => showDots = !showDots);
+    toggle(document.getElementById('btn-fill'), () => showFill = !showFill);
+
+    const lc = document.getElementById('lineChart');
+    lc.addEventListener('pointerdown', (e) => { markerX = e.clientX - lc.getBoundingClientRect().left; draw(); });
+    lc.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'touch') { markerX = e.clientX - lc.getBoundingClientRect().left; draw(); } });
+
+    window.addEventListener('resize', draw);
+    setTimeout(draw, 80);
+  </script>
+</body>
+</html>

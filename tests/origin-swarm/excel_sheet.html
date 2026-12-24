@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Book1.xlsx — Multi-Agent Excel Sheet</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0; font-family: system-ui, -apple-system, sans-serif;
+      background: #f3f4f6; color: #111827; height: 100vh;
+      display: grid; grid-template-rows: 34px 30px 1fr 24px; overflow: hidden;
+    }
+    .ribbon {
+      background: #107c41; color: #fff; padding: 0 12px;
+      display: flex; align-items: center; justify-content: space-between; font-size: 12px;
+    }
+    .pill {
+      background: rgba(255,255,255,0.2); padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 11px;
+    }
+    .formula-bar {
+      background: #fff; border-bottom: 1px solid #d1d5db;
+      display: flex; align-items: center; gap: 8px; padding: 0 10px; font-size: 12px;
+    }
+    .fx { font-style: italic; font-weight: 700; color: #107c41; }
+    #fx-text { font-family: ui-monospace, monospace; color: #374151; font-size: 11px; overflow: hidden; white-space: nowrap; }
+    .sheet-wrap { overflow: hidden; background: #fff; }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed; font-family: ui-monospace, monospace; font-size: 12px; }
+    th, td {
+      border: 1px solid #d1d5db; height: 32px; padding: 0 6px; text-align: right;
+      touch-action: none; position: relative;
+    }
+    th { background: #f3f4f6; color: #374151; text-align: center; font-weight: 700; height: 26px; }
+    td.rn { background: #f3f4f6; color: #6b7280; text-align: center; width: 32px; }
+    td.filled { color: #0f172a; font-weight: 600; }
+    td.c0 { background: #eff6ff; box-shadow: inset 0 0 0 2px #2563eb; }
+    td.c1 { background: #fef2f2; box-shadow: inset 0 0 0 2px #dc2626; }
+    td.c2 { background: #ecfdf5; box-shadow: inset 0 0 0 2px #059669; }
+    td.c3 { background: #faf5ff; box-shadow: inset 0 0 0 2px #9333ea; }
+    td.c4 { background: #fffbeb; box-shadow: inset 0 0 0 2px #d97706; }
+    td.c5 { background: #fdf2f8; box-shadow: inset 0 0 0 2px #db2777; }
+    td.done-ok { color: #059669; text-align: center; font-weight: 700; }
+    footer {
+      background: #e5e7eb; border-top: 1px solid #d1d5db; padding: 0 10px;
+      display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: #374151;
+    }
+  </style>
+</head>
+<body>
+  <div class="ribbon">
+    <strong>Book1.xlsx — XRD Calibration Sheet</strong>
+    <span class="pill" id="pill">Filled: 0 / 70 | Active AI: 0</span>
+  </div>
+  <div class="formula-bar">
+    <span class="fx">fx</span>
+    <span id="fx-text">Waiting for AI agents to populate dataset...</span>
+  </div>
+  <div class="sheet-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th style="width:32px;"></th>
+          <th>A: 2θ (°)</th>
+          <th>B: 400 °C</th>
+          <th>C: 500 °C</th>
+          <th>D: 600 °C</th>
+          <th>E: 700 °C</th>
+          <th style="width:62px;">F: QA</th>
+        </tr>
+      </thead>
+      <tbody id="tb"></tbody>
+    </table>
+  </div>
+  <footer>
+    <span>Sheet1 (Active)</span>
+    <span id="sync-st">Live Sync: Ready</span>
+  </footer>
+
+  <script>
+    const ROWS = 14;
+    const tb = document.getElementById('tb');
+    const pill = document.getElementById('pill');
+    const fx = document.getElementById('fx-text');
+    const syncSt = document.getElementById('sync-st');
+    const bc = new BroadcastChannel('duopointer-excel-sync');
+
+    // Target realistic dataset values (computed per cell when clicked by an AI agent)
+    const targetData = [];
+    for (let r = 0; r < ROWS; r++) {
+      const th = 27.0 + r * 0.2;
+      const d = th - 28.4;
+      targetData.push([
+        th.toFixed(2),
+        (0.14 + 0.88 * Math.exp(-d * d / 0.50)).toFixed(3),
+        (0.16 + 1.18 * Math.exp(-d * d / 0.36)).toFixed(3),
+        (0.18 + 1.54 * Math.exp(-d * d / 0.25)).toFixed(3),
+        (0.20 + 1.98 * Math.exp(-d * d / 0.17)).toFixed(3),
+        'OK',
+      ]);
+    }
+
+    const cells = [];
+    const filledSet = new Set();
+    const activePtrs = new Set();
+    const prevCellByPtr = new Map();
+
+    for (let r = 0; r < ROWS; r++) {
+      const tr = document.createElement('tr');
+      const rowCells = [];
+      const rn = document.createElement('td');
+      rn.className = 'rn';
+      rn.textContent = String(r + 1);
+      tr.appendChild(rn);
+      for (let c = 0; c < 6; c++) {
+        const td = document.createElement('td');
+        td.dataset.r = r;
+        td.dataset.c = c;
+        td.textContent = '';
+        tr.appendChild(td);
+        rowCells.push(td);
+      }
+      tb.appendChild(tr);
+      cells.push(rowCells);
+    }
+
+    function fillCellAt(ptrId, x, y) {
+      const el = document.elementFromPoint(x, y);
+      if (!el || el.tagName !== 'TD' || el.classList.contains('rn')) return;
+      const r = Number(el.dataset.r);
+      const c = Number(el.dataset.c);
+      const prev = prevCellByPtr.get(c);
+      if (prev && prev !== el) {
+        prev.classList.remove(`c${c}`);
+      }
+      el.classList.add('filled', `c${c}`);
+      if (c === 5) el.classList.add('done-ok');
+      const val = targetData[r][c];
+      el.textContent = val;
+      prevCellByPtr.set(c, el);
+
+      const key = `${r},${c}`;
+      if (!filledSet.has(key)) {
+        filledSet.add(key);
+        const colLetter = 'ABCDEF'[c];
+        fx.textContent = `${colLetter}${r + 1} = ${val}  (entered by AI 0${c + 1})`;
+        bc.postMessage({ type: 'cell', r, c, val: c < 5 ? parseFloat(val) : val });
+        syncSt.textContent = `Synced ${filledSet.size} cells -> Charts`;
+      }
+      pill.textContent = `Filled: ${filledSet.size} / ${ROWS * 6} | Active AI: ${activePtrs.size}`;
+    }
+
+    window.addEventListener('pointerdown', (e) => {
+      activePtrs.add(e.pointerId);
+      fillCellAt(e.pointerId, e.clientX, e.clientY);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (activePtrs.has(e.pointerId)) {
+        fillCellAt(e.pointerId, e.clientX, e.clientY);
+      }
+    });
+    for (const ev of ['pointerup', 'pointercancel']) {
+      window.addEventListener(ev, (e) => {
+        activePtrs.delete(e.pointerId);
+        pill.textContent = `Filled: ${filledSet.size} / ${ROWS * 6} | Active AI: ${activePtrs.size}`;
+      });
+    }
+  </script>
+</body>
+</html>
