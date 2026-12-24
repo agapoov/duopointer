@@ -1,6 +1,7 @@
 # Qt 6 Gerrit Patch #1 — `Wayland: Register and track a per-seat mouse QPointingDevice`
 
 **Target:** `https://codereview.qt-project.org` (`qt/qtbase`, branch `dev`)  
+**Upstream Bug:** [`QTBUG-154103`](https://qt-project.atlassian.net/browse/QTBUG-154103) (patch attached, assigned to Qt Graphics Team)  
 **Patch file:** `patches/qt6/0001-Wayland-Register-and-track-a-per-seat-mouse-QPointin.patch`  
 **Tracking:** Part of the DuoPointer cross-ecosystem Wayland multi-seat effort (`https://github.com/alexandra-seredkina/duopointer`)
 
